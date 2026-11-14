@@ -20,6 +20,20 @@ uv run python -m mixxx_rekordbox_export usb [/run/media/me/STICK] [--crate X]   
 - **Harness mod** `rekordbox-export`: after Mixxx closes (`python -m mixxx_harness launch`) it
   rewrites `<state_dir>/rekordbox.xml`.
 
-Status (2026-11-13): xml run on the real library (1088 tracks, 66 lists, ~1 s). Not yet: tests,
-rekordbox import check, MP3 header case checked against eyed3, usb run with a built openboxxx.
-Variable-tempo (BeatMap) grids are exported as constant.
+Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harness, never the real one).
+
+Status (2026-11-14):
+- xml run on the real library (1088 tracks, 66 lists, ~1 s).
+- MP3 offsets match mixxx-utils' eyed3 version on all 1082 MP3s present, for all three decoders,
+  except 2 `.MP3` (uppercase) files that the old code skipped by mistake.
+- The mod runs through `mods.run` (dry run writes nothing; "after" writes the XML).
+- Not yet: importing the XML in rekordbox, playing on a CDJ, building openboxxx and running `usb`.
+- Variable-tempo (BeatMap) grids are exported as constant.
+
+## Building openboxxx (for `usb`)
+
+```
+git clone https://github.com/sparkly-quasar/openboxxx.git
+cd openboxxx/libopenboxxx-export && cmake -S . -B build && cmake --build build && ctest --test-dir build
+cp build/openboxxx_from_mixxx ~/.local/bin/
+```
