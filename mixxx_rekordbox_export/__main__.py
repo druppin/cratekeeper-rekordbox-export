@@ -1,4 +1,4 @@
-"""python -m mixxx_rekordbox_export xml|usb ...  (see README)"""
+"""python -m mixxx_rekordbox_export xml OUT ...  (see README)"""
 import argparse
 import logging
 import sys
@@ -6,7 +6,7 @@ from contextlib import closing
 
 from mixxx_harness import db, host
 
-from mixxx_rekordbox_export import export, mp3, usb
+from mixxx_rekordbox_export import export, mp3
 
 
 def main(argv=None) -> int:
@@ -22,16 +22,10 @@ def main(argv=None) -> int:
                         "tracks under no --map are skipped")
     x.add_argument("--mp3-decoder", choices=mp3.DECODERS, default="MAD",
                    help="the decoder Mixxx analysed with, for the grid offset (default MAD)")
-    u = sub.add_parser("usb", help="write a Pioneer USB stick with openboxxx")
-    u.add_argument("out", nargs="?", help="the stick's mount point; leave out for a dry run")
-    u.add_argument("--openboxxx", help=f"path to {usb.BINARY} (default: on PATH)")
-    u.add_argument("--no-intro-outro", action="store_true", help="don't turn intro/outro cues into memory cues")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db_path = a.db or host.load_config().mixxx_db
     try:
-        if a.cmd == "usb":
-            return usb.export(db_path, a.out, a.crate, a.playlist, a.openboxxx, a.no_intro_outro)
         maps = [tuple(m.split("=", 1)) for m in a.map]
         if any(len(m) != 2 for m in maps):
             p.error("--map takes FROM=TO")

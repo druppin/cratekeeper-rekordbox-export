@@ -1,4 +1,4 @@
-"""Export a Mixxx library to rekordbox (rekordbox.xml) and Pioneer DJ USB sticks, through mixxx-harness.
+"""Export a Mixxx library to rekordbox (rekordbox.xml), through mixxx-harness.
 
 As a harness mod it claims nothing in the Mixxx database and writes nothing there: after Mixxx
 closes (`python -m mixxx_harness launch`) it refreshes <state_dir>/rekordbox.xml.
