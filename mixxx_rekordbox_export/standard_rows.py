@@ -88,3 +88,37 @@ STANDARD = {
 }
 HISTORY = bytes.fromhex("80020000000000000000000017323032342d30322d3236191e0b3130303003000000000000000000")
 DATE_AT = 13
+
+# exportExt.pdb (same source): rekordbox's default My Tag categories and tags, as
+# (category id, position, id, is category, name), in rekordbox's row order; and table 7's one row.
+EXT_TAGS = [
+    (0, 0, 1, True, 'Genre'),
+    (1, 0, 2443568153, False, 'Acid House'),
+    (1, 1, 3549450370, False, 'Deep House'),
+    (1, 2, 559242769, False, 'Techno'),
+    (1, 3, 411682073, False, 'Nu Disco'),
+    (1, 4, 227543973, False, 'Electro House'),
+    (1, 5, 3481790156, False, 'Bass Music'),
+    (1, 6, 2513144881, False, 'Trap'),
+    (0, 1, 2, True, 'Components'),
+    (2, 0, 404263788, False, 'Synth'),
+    (2, 1, 3555034106, False, 'Vocal'),
+    (2, 2, 662825776, False, 'Beat'),
+    (2, 3, 952511957, False, 'Sub Bass'),
+    (2, 4, 3647909601, False, 'Percussion'),
+    (2, 5, 1124777781, False, 'Piano'),
+    (2, 6, 2427108772, False, 'Dark'),
+    (2, 7, 2549921357, False, 'Upper'),
+    (0, 2, 3, True, 'Situation'),
+    (3, 0, 4246241924, False, 'Main Floor'),
+    (3, 1, 1092264820, False, 'Second Floor'),
+    (3, 2, 3149808165, False, 'Lounge'),
+    (3, 3, 1828469228, False, 'Mid Night'),
+    (3, 4, 1019212613, False, 'Morning'),
+    (3, 5, 2974892461, False, 'Build up'),
+    (3, 6, 2536124667, False, 'Peak Time'),
+    (3, 7, 2425402106, False, 'Build down'),
+    (0, 3, 4, True, 'Untitled Column'),
+    (4, 0, 3420582871, False, 'My Comment'),
+]
+EXT_TABLE_7 = bytes.fromhex("00070000000000000000000000000000000000000000000035f9bf280322232425260303030303000000000000000000000000000000000000000000")

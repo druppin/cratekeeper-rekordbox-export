@@ -62,3 +62,56 @@ def offset_ms(path: str | Path, decoder: str = "MAD") -> int:
         return 0  # missing file: rekordbox will report it anyway
     case = header_case(head)
     return OFFSETS[decoder].get(case, 0) if case else 0
+
+
+# --- frames, for the players' seek index (ANLZ PVBR) -----------------------------------------
+
+_KBPS = {True: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+         False: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}
+_RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
+
+
+def frames(data: bytes) -> tuple[list[int], int, bool]:
+    """(byte offsets of the audio frames on a player's timeline, samples per frame, VBR?).
+    The timeline starts at the first frame after the ID3v2 tag; a Xing/Info header frame counts
+    only when LAME wrote it (rekordbox's behaviour, per open-sustain/sustain#290). Layer III only."""
+    i = 0
+    if data[:3] == b"ID3":
+        i = 10 + sum((b & 0x7F) << (7 * (3 - k)) for k, b in enumerate(data[6:10])) + (10 if data[5] & 0x10 else 0)
+    while i + 4 <= len(data) and not (data[i] == 0xFF and data[i + 1] & 0xE6 == 0xE2):  # sync + layer III
+        i += 1
+    out, kbps, spf = [], [], 1152
+    while i + 4 <= len(data):
+        b1, b2 = data[i + 1], data[i + 2]
+        version, br, sr = b1 >> 3 & 3, b2 >> 4, b2 >> 2 & 3
+        if data[i] != 0xFF or b1 & 0xE6 != 0xE2 or version == 1 or br in (0, 15) or sr == 3:
+            break  # end of audio (ID3v1, APE tag, garbage)
+        mpeg1 = version == 3
+        spf = 1152 if mpeg1 else 576
+        out.append(i)
+        kbps.append(_KBPS[mpeg1][br])
+        i += (144000 if mpeg1 else 72000) * kbps[-1] // _RATES[version][sr] + (b2 >> 1 & 1)
+    if out:
+        mono = data[out[0] + 3] >> 6 == 3
+        x = out[0] + 4 + ((17 if mono else 32) if spf == 1152 else (9 if mono else 17))
+        if data[x:x + 4] in (b"Xing", b"Info"):  # a header frame: its own bitrate says nothing
+            kbps = kbps[1:]
+            if data.find(b"LAME", x, x + 200) < 0:
+                out = out[1:]  # an FFmpeg (or other) header frame isn't audio on the player's timeline
+    return [o - out[0] for o in out], spf, len(set(kbps)) > 1
+
+
+def seek_index(path: str | Path) -> list[int]:
+    """The 401 words of an ANLZ PVBR tag: for VBR, word i is the byte offset of frame
+    floor((i+1)n/400) - 8 (open-sustain/sustain#290, exact on 57 of 58 files); for CBR, zeros;
+    word 400 is the track's length in samples. All zeros for non-MP3s, as rekordbox writes them."""
+    if Path(path).suffix.lower() != ".mp3":
+        return [0] * 401
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return [0] * 401
+    offs, spf, vbr = frames(data)
+    n = len(offs)
+    words = [offs[max(0, (i + 1) * n // 400 - 8)] for i in range(400)] if vbr and n else [0] * 400
+    return words + [n * spf]

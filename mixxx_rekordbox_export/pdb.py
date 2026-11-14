@@ -13,9 +13,10 @@ from mixxx_rekordbox_export.standard_rows import STANDARD
 PAGE = 4096
 HEAP = 0x28  # rows start after the 40-byte page header
 TRACKS, GENRES, ARTISTS, ALBUMS, LABELS, KEYS, COLORS, PLAYLIST_TREE, PLAYLIST_ENTRIES = range(9)
-HISTORY_TABLE = 19
+ARTWORK, HISTORY_TABLE = 13, 19
+EXT_TAGS, EXT_TAG_TRACKS, EXT_N_TABLES = 3, 4, 9  # exportExt.pdb
 N_TABLES = 20
-SHIFTED = {TRACKS, ARTISTS, ALBUMS, HISTORY_TABLE}  # rows whose bytes 2-3 are index_shift: row number in page * 0x20
+SHIFTED = {TRACKS, ARTISTS, ALBUMS, HISTORY_TABLE}  # export.pdb rows whose bytes 2-3 are index_shift: row number in page * 0x20
 EMPTY_INDEX_ENTRY = 0x1FFFFFF8
 INDEX_ENTRIES = 1004
 
@@ -54,6 +55,21 @@ def key_row(id_: int, name: str) -> bytes:
     return _pad4(struct.pack("<II", id_, id_) + string(name))
 
 
+def artwork_row(id_: int, path: str) -> bytes:
+    return _pad4(struct.pack("<I", id_) + string(path))
+
+
+def tag_row(index: int, category: int, position: int, id_: int, is_category: bool, name: str) -> bytes:
+    """exportExt.pdb My Tag (or category, which has category 0). index: the row's place in the table."""
+    name_s = string(name)
+    return _pad4(struct.pack("<HHQIIIIBBB", 0x0680, index * 0x20, 0, category, position, id_,
+                             0x01000000 if is_category else 0, 3, 31, 31 + len(name_s)) + name_s + string(""))
+
+
+def tag_track_row(track_id: int, tag_id: int) -> bytes:
+    return struct.pack("<IIII", 0, track_id, tag_id, 3)
+
+
 def playlist_tree_row(id_: int, parent: int, order: int, name: str, folder: bool) -> bytes:
     return _pad4(struct.pack("<IIIII", parent, 0, order, id_, int(folder)) + string(name))
 
@@ -80,7 +96,7 @@ def track_row(t: dict) -> bytes:
         0x24, 0, 0x000C0700,  # subtype, index_shift (set when packed), bitmask as rekordbox writes it
         t["sample_rate"], t["composer_id"], t["file_size"],
         0, 0, 0,  # unknowns that vary between rekordbox's own tracks
-        0, t["key_id"], 0, 0, 0,  # artwork, key, original artist, label, remixer
+        t.get("artwork_id", 0), t["key_id"], 0, 0, 0,  # artwork, key, original artist, label, remixer
         t["bitrate"], t["track_number"], t["tempo"], t["genre_id"], t["album_id"], t["artist_id"], t["id"],
         0, t["play_count"], t["year"], 16, t["duration"],  # disc, plays, year, sample depth, seconds
         0x29, t["color_id"], t["rating"], t["file_type"], 3,
@@ -115,11 +131,11 @@ def _split(rows: list[bytes]) -> list[list[bytes]]:
     return pages
 
 
-def _data_page(index: int, table: int, next_page: int, seq: int, rows: list[bytes]) -> bytes:
+def _data_page(index: int, table: int, next_page: int, seq: int, rows: list[bytes], shifted: bool) -> bytes:
     page = bytearray(PAGE)
     heap, offsets = bytearray(), []
     for i, r in enumerate(rows):
-        if table in SHIFTED:
+        if shifted:
             r = r[:2] + struct.pack("<H", i * 0x20) + r[4:]
         offsets.append(len(heap))
         heap += r
@@ -149,13 +165,14 @@ def _index_page(index: int, table: int, next_page: int, first_data: int | None) 
     return bytes(page)
 
 
-def build(tables: dict[int, list[bytes]]) -> bytes:
-    """The whole file from {table type: rows}; tables 0-19, missing ones empty."""
-    split = {t: _split(tables.get(t, [])) for t in range(N_TABLES)}
+def build(tables: dict[int, list[bytes]], n_tables: int = N_TABLES) -> bytes:
+    """The whole file from {table type: rows}; tables 0 to n_tables - 1, missing ones empty.
+    export.pdb has 20 tables, exportExt.pdb 9."""
+    split = {t: _split(tables.get(t, [])) for t in range(n_tables)}
     pages: dict[int, bytes] = {}
-    next_free = 1 + 2 * N_TABLES
+    next_free = 1 + 2 * n_tables
     chains = {}
-    for t in range(N_TABLES):
+    for t in range(n_tables):
         chain = [2 + 2 * t] if split[t] else []
         for _ in split[t][1:]:
             chain.append(next_free)
@@ -163,7 +180,7 @@ def build(tables: dict[int, list[bytes]]) -> bytes:
         chains[t] = chain
     # empty_candidate: a fresh page past the end for each table with data; the reserved page otherwise
     empty_c = {}
-    for t in range(N_TABLES):
+    for t in range(n_tables):
         if chains[t]:
             empty_c[t] = next_free
             next_free += 1
@@ -171,16 +188,16 @@ def build(tables: dict[int, list[bytes]]) -> bytes:
             empty_c[t] = 2 + 2 * t
     seq = 2
     pointers = []
-    for t in range(N_TABLES):
+    for t in range(n_tables):
         idx, chain = 1 + 2 * t, chains[t]
         pages[idx] = _index_page(idx, t, chain[0] if chain else empty_c[t], chain[0] if chain else None)
         for i, (p, rows) in enumerate(zip(chain, split[t])):
             nxt = chain[i + 1] if i + 1 < len(chain) else empty_c[t]
-            pages[p] = _data_page(p, t, nxt, seq, rows)
+            pages[p] = _data_page(p, t, nxt, seq, rows, t in SHIFTED and n_tables == N_TABLES)
             seq += 1
         pointers.append((t, empty_c[t], idx, chain[-1] if chain else idx))
     header = bytearray(PAGE)
-    struct.pack_into("<IIIIIII", header, 0, 0, PAGE, N_TABLES, next_free, 1, seq, 0)
+    struct.pack_into("<IIIIIII", header, 0, 0, PAGE, n_tables, next_free, 1, seq, 0)
     for i, ptr in enumerate(pointers):
         struct.pack_into("<IIII", header, 0x1C + 16 * i, *ptr)
     pages[0] = bytes(header)

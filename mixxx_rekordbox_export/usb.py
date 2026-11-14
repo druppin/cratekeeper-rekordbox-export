@@ -1,24 +1,31 @@
-"""Write a Pioneer DJ USB stick straight from Mixxx: audio under /Contents, one ANLZ pair per track
-under /PIONEER/USBANLZ, and /PIONEER/rekordbox/export.pdb. No rekordbox needed.
+"""Write a Pioneer DJ USB stick straight from Mixxx: audio under /Contents, per track an ANLZ pair
+(beat grid, cues, seek index, waveforms) under /PIONEER/USBANLZ, cover art under /PIONEER/Artwork,
+/PIONEER/rekordbox/export.pdb, and exportExt.pdb with your crates as My Tags. No rekordbox needed.
 
-Re-running updates the stick: audio already there (same size) isn't copied again; export.pdb is
-rewritten whole. Files from tracks no longer exported are left in place.
-shortcut: no exportExt.pdb (My Tags) and no artwork; add them if a player asks for them.
+Re-running updates the stick: audio already there (same size) isn't copied again, and its waveforms
+are reused rather than decoded again; both databases are rewritten whole. Files from tracks no
+longer exported are left in place. Waveforms and art need the ffmpeg command; without it they're
+skipped with a warning.
 """
 import datetime
+import hashlib
 import logging
 import os
 import re
 import shutil
+import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from mixxx_rekordbox_export import anlz, export, pdb
-from mixxx_rekordbox_export.standard_rows import DATE_AT, HISTORY
+from mixxx_rekordbox_export import anlz, audio, export, mp3, pdb
+from mixxx_rekordbox_export.standard_rows import DATE_AT, EXT_TABLE_7, EXT_TAGS, HISTORY
 
 log = logging.getLogger("mixxx_rekordbox_export")
 # rekordbox's colour ids: 1 pink, 2 red, 3 orange, 4 yellow, 5 green, 6 aqua, 7 blue, 8 purple
 COLOUR_IDS = dict(zip(export.TRACK_COLOURS, [2, 3, 4, 5, 6, 7, 8, 1]))
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # not allowed in FAT32/exFAT names
+CRATE_CATEGORY = 4  # rekordbox's fourth My Tag category ("Untitled Column") becomes "Mixxx crates"
+WAVE_TAGS = ((b"PWAV", b"PWV2"), (b"PWV3", b"PWV5", b"PWV4"))  # in the .DAT, in the .EXT
 
 
 def _safe(name: str | None, fallback: str) -> str:
@@ -45,9 +52,24 @@ def plan(tracks: list[dict]) -> dict[int, str]:
     return out
 
 
+def analysis_paths(dest: dict[int, str]) -> dict[int, str]:
+    """{track id: its ANLZ .DAT path}: the folder players compute from the audio path, numbered
+    ANLZ0000, ANLZ0001, ... when two tracks land in the same one."""
+    out, used = {}, {}
+    for tid, path in dest.items():
+        folder = anlz.folder(path)
+        out[tid] = f"{folder}/ANLZ{used.get(folder, 0):04X}.DAT"
+        used[folder] = used.get(folder, 0) + 1
+    return out
+
+
+def _same_size(src: str, dest: Path) -> bool:
+    return dest.is_file() and dest.stat().st_size == os.path.getsize(src)
+
+
 def _copy(src: str, dest: Path) -> bool:
     """Copy unless an identical-size file is there. True if copied."""
-    if dest.is_file() and dest.stat().st_size == os.path.getsize(src):
+    if _same_size(src, dest):
         return False
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".part")
@@ -56,8 +78,69 @@ def _copy(src: str, dest: Path) -> bool:
     return True
 
 
+def _art_source(t: dict) -> tuple[str, str] | None:
+    """(identity, image source) for a track's cover in Mixxx: an image file beside it (type 2) or
+    embedded in it (type 1). Identity is Mixxx's image digest, so shared covers are written once."""
+    kind = t.get("coverart_type")
+    if kind == 2 and t.get("coverart_location"):
+        src = str(Path(t["source"]).parent / t["coverart_location"])
+    elif kind == 1:
+        src = t["source"]
+    else:
+        return None
+    key = bytes(t["coverart_digest"]).hex() if t.get("coverart_digest") else f"{kind}:{src}:{t.get('coverart_hash')}"
+    return key, src
+
+
+def _artwork(stick: Path, tracks: list[dict], pool, use_ffmpeg: bool) -> dict[str, tuple[int, str]]:
+    """Write each distinct cover once (skipping ones already there); {identity: (artwork id, path)}."""
+    sources = {}
+    for t in tracks:
+        art = _art_source(t)
+        if art and use_ffmpeg:
+            sources.setdefault(art[0], art[1])
+
+    def one(item):
+        key, src = item
+        path = f"/PIONEER/Artwork/00001/a{hashlib.sha1(key.encode()).hexdigest()[:12]}.jpg"
+        small = stick / path[1:]
+        large = small.with_name(small.stem + "_m.jpg")
+        return key, path, (small.is_file() and large.is_file()) or audio.artwork(src, small, large)
+
+    out = {}
+    for key, path, ok in pool.map(one, sorted(sources.items())):
+        if ok:
+            out[key] = (len(out) + 1, path)
+    return out
+
+
+def _track_files(stick: Path, t: dict, dest: str, dat_path: str, copied: bool, use_ffmpeg: bool) -> bool:
+    """Write a track's ANLZ .DAT and .EXT. Returns whether it has waveforms."""
+    dat_file = stick / dat_path[1:]
+    ext_file = dat_file.with_suffix(".EXT")
+    waves = ([], [])
+    if not copied and dat_file.is_file() and ext_file.is_file():  # same audio as last time: keep its waveforms
+        old = anlz.read_tags(dat_file.read_bytes()), anlz.read_tags(ext_file.read_bytes())
+        if all(tag in old[i] for i in (0, 1) for tag in WAVE_TAGS[i]):
+            waves = tuple([old[i][tag] for tag in WAVE_TAGS[i]] for i in (0, 1))
+    if not waves[0] and use_ffmpeg:
+        levels = audio.levels(t["source"], mp3.offset_ms(t["source"], "FFmpeg"))
+        if levels:
+            waves = anlz.waveforms(levels)
+        else:
+            log.warning("no waveform, ffmpeg couldn't decode %s", t["source"])
+    dat, ext = anlz.files(dest, t["beats"], t["marks"], mp3.seek_index(t["source"]), waves)
+    dat_file.parent.mkdir(parents=True, exist_ok=True)
+    dat_file.write_bytes(dat)
+    ext_file.write_bytes(ext)
+    return bool(waves[0])
+
+
 def tables(tracks: list[dict], dest: dict[int, str], analyze: dict[int, str],
-           folders: list[tuple[str, list[tuple[str, list[int]]]]], today: str) -> dict[int, list[bytes]]:
+           folders: list[tuple[str, list[tuple[str, list[int]]]]], today: str,
+           artwork: dict[str, tuple[int, str]] | None = None) -> dict[int, list[bytes]]:
+    """export.pdb's rows."""
+    artwork = artwork or {}
     t_rows = pdb.standard_tables()
     names: dict[tuple, int] = {}
 
@@ -74,6 +157,7 @@ def tables(tracks: list[dict], dest: dict[int, str], analyze: dict[int, str],
         artist = ref("artist", t["artist"])
         album_artist = ref("artist", t["album_artist"]) or artist
         colour = export.nearest_colour(t["color"])
+        art = _art_source(t)
         rows.append(pdb.track_row({
             "id": t["id"], "sample_rate": t["samplerate"] or 0, "file_size": t["filesize"] or 0,
             "bitrate": t["bitrate"] or 0, "track_number": _int(t["tracknumber"]),
@@ -82,6 +166,7 @@ def tables(tracks: list[dict], dest: dict[int, str], analyze: dict[int, str],
             "file_type": pdb.FILE_TYPES[t["filetype"].lower()], "artist_id": artist,
             "album_id": ref("album", t["album"], album_artist), "genre_id": ref("genre", t["genre"]),
             "key_id": ref("key", t["key"]), "composer_id": ref("artist", t["composer"]),
+            "artwork_id": artwork[art[0]][0] if art and art[0] in artwork else 0,
             "play_count": min(t["timesplayed"] or 0, 0xFFFF), "date_added": (t["datetime_added"] or today)[:10],
             "analyze_path": analyze[t["id"]], "analyze_date": today, "comment": t["comment"],
             "title": t["title"], "filename": dest[t["id"]].rsplit("/", 1)[1], "file_path": dest[t["id"]],
@@ -92,6 +177,7 @@ def tables(tracks: list[dict], dest: dict[int, str], analyze: dict[int, str],
     t_rows[pdb.ALBUMS] = [pdb.album_row(i, k[1], k[2]) for i, k in by_kind("album")]
     t_rows[pdb.GENRES] = [pdb.genre_row(i, k[1]) for i, k in by_kind("genre")]
     t_rows[pdb.KEYS] = [pdb.key_row(i, k[1]) for i, k in by_kind("key")]
+    t_rows[pdb.ARTWORK] = [pdb.artwork_row(i, path) for i, path in sorted(artwork.values())]
 
     tree, entries, next_id = [], [], 1
     for order, (folder, lists) in enumerate(folders):
@@ -106,7 +192,29 @@ def tables(tracks: list[dict], dest: dict[int, str], analyze: dict[int, str],
     return t_rows
 
 
-def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "MAD", dry_run: bool = False) -> dict:
+def ext_tables(crates: list[tuple[str, list[int]]]) -> dict[int, list[bytes]]:
+    """exportExt.pdb's rows: rekordbox's default My Tags, with the fourth category holding one tag
+    per crate, given to the crate's tracks."""
+    tags = [t for t in EXT_TAGS if t[2] != CRATE_CATEGORY and t[0] != CRATE_CATEGORY]
+    tags.append((0, CRATE_CATEGORY - 1, CRATE_CATEGORY, True, "Mixxx crates"))
+    links = []
+    for pos, (name, ids) in enumerate(crates):
+        tag_id = zlib.crc32(f"mixxx crate {name}".encode()) | 0x10000000  # stable, clear of the small category ids
+        tags.append((CRATE_CATEGORY, pos, tag_id, False, name[:100]))
+        links += [pdb.tag_track_row(tid, tag_id) for tid in ids]
+    return {pdb.EXT_TAGS: [pdb.tag_row(i, *t) for i, t in enumerate(tags)],
+            pdb.EXT_TAG_TRACKS: links, 7: [EXT_TABLE_7]}
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "MAD", dry_run: bool = False,
+          workers: int | None = None) -> dict:
     stick = Path(stick)
     if not stick.is_dir():
         raise FileNotFoundError(f"{stick}: not a folder (is the stick mounted?)")
@@ -116,33 +224,33 @@ def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "M
         log.warning("skipped, file missing: %s", t["source"])
     tracks = [t for t in tracks if os.path.isfile(t["source"])]
     dest = plan(tracks)
-    to_copy = [t for t in tracks if not ((stick / dest[t["id"]][1:]).is_file()
-                                         and (stick / dest[t["id"]][1:]).stat().st_size == os.path.getsize(t["source"]))]
-    need = sum(os.path.getsize(t["source"]) for t in to_copy)
+    to_copy = {t["id"] for t in tracks if not _same_size(t["source"], stick / dest[t["id"]][1:])}
+    need = sum(os.path.getsize(t["source"]) for t in tracks if t["id"] in to_copy)
     counts = {"tracks": len(tracks), "skipped": skipped + len(missing), "to_copy": len(to_copy), "bytes": need}
     if dry_run:
         return counts
     if need > shutil.disk_usage(stick).free:
         raise ValueError(f"{need / 1e9:.1f} GB to copy, only {shutil.disk_usage(stick).free / 1e9:.1f} GB free on {stick}")
+    use_ffmpeg = audio.available()
+    if not use_ffmpeg:
+        log.warning("ffmpeg not found: no waveforms or cover art")
     today = datetime.date.today().isoformat()
-    analyze = {}
-    for n, t in enumerate(tracks, 1):
+    analyze = analysis_paths(dest)
+    for t in tracks:  # audio first, one at a time: the stick is the bottleneck
         _copy(t["source"], stick / dest[t["id"]][1:])
-        grid = anlz.beats(t["grid"][0], t["grid"][1], t["bpm"], t["duration"] or 0) if t["grid"] else []
-        dat, ext = anlz.files(dest[t["id"]], grid, t["marks"])
-        analyze[t["id"]] = f"/PIONEER/USBANLZ/P{t['id'] >> 8 & 0xFFF:03X}/{t['id']:08X}/ANLZ0000.DAT"
-        folder = stick / analyze[t["id"]][1:].rsplit("/", 1)[0]
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "ANLZ0000.DAT").write_bytes(dat)
-        (folder / "ANLZ0000.EXT").write_bytes(ext)
-        if n % 100 == 0:
-            log.info("%d/%d tracks", n, len(tracks))
+    with ThreadPoolExecutor(workers or os.cpu_count()) as pool:
+        artwork = _artwork(stick, tracks, pool, use_ffmpeg)
+        jobs = [pool.submit(_track_files, stick, t, dest[t["id"]], analyze[t["id"]], t["id"] in to_copy, use_ffmpeg)
+                for t in tracks]
+        waves = 0
+        for n, job in enumerate(jobs, 1):
+            waves += job.result()
+            if n % 100 == 0:
+                log.info("analysed %d/%d tracks", n, len(tracks))
     folders = export.lists(con, {t["id"] for t in tracks}, crates, playlists)
-    db = pdb.build(tables(tracks, dest, analyze, folders, today))
-    out = stick / "PIONEER" / "rekordbox" / "export.pdb"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name("export.pdb.part")
-    tmp.write_bytes(db)
-    tmp.replace(out)  # last, so a stick is never left pointing at files that aren't there yet
-    counts["playlists"] = sum(len(lists) for _, lists in folders)
+    crate_lists = next((lists for title, lists in folders if title == "Mixxx crates"), [])
+    # databases last, so a stick is never left pointing at files that aren't there yet
+    _write_atomic(stick / "PIONEER/rekordbox/exportExt.pdb", pdb.build(ext_tables(crate_lists), pdb.EXT_N_TABLES))
+    _write_atomic(stick / "PIONEER/rekordbox/export.pdb", pdb.build(tables(tracks, dest, analyze, folders, today, artwork)))
+    counts.update(playlists=sum(len(lists) for _, lists in folders), artwork=len(artwork), waveforms=waves)
     return counts

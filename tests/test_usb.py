@@ -8,7 +8,7 @@ from pathlib import Path
 from mixxx_harness import db
 from mixxx_harness.testing import make_db
 
-from mixxx_rekordbox_export import anlz, pdb, usb
+from mixxx_rekordbox_export import anlz, export, mp3, pdb, usb
 from mixxx_rekordbox_export.export import Mark
 from test_export import beatgrid, mp3_bytes
 
@@ -46,7 +46,34 @@ def read_string(row: bytes, at: int) -> str:
     return row[at + 4:at + n].decode("ascii" if k == 0x40 else "utf-16-le")
 
 
+def vbr_mp3(bitrates) -> bytes:
+    """MPEG1 layer III 44.1 kHz frames at the given bitrate indexes (no Xing header)."""
+    out = b""
+    for br in bitrates:
+        kbps = mp3._KBPS[True][br]
+        out += bytes([0xFF, 0xFB, br << 4, 0x00]) + bytes(144000 * kbps // 44100 - 4)
+    return out
+
+
+class Mp3(unittest.TestCase):
+    def test_seek_index(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "v.mp3").write_bytes(vbr_mp3([9, 11] * 400))  # 800 frames alternating 128/192 kbps
+        words = mp3.seek_index(d / "v.mp3")
+        offs, spf, vbr = mp3.frames((d / "v.mp3").read_bytes())
+        self.assertTrue(vbr)
+        self.assertEqual(words[400], 800 * 1152)
+        self.assertEqual(words[0], 0)  # frame floor(1*800/400) - 8 < 0: the first
+        self.assertEqual(words[99], offs[100 * 800 // 400 - 8])
+        (d / "c.mp3").write_bytes(vbr_mp3([9] * 100))
+        self.assertEqual(mp3.seek_index(d / "c.mp3"), [0] * 400 + [100 * 1152])
+
+
 class Pdb(unittest.TestCase):
+    def test_tag_row_is_rekordboxs(self):  # the first row of a real exportExt.pdb
+        real = bytes.fromhex("80060000000000000000000000000000000000000100000000000001031f250d47656e726503")
+        self.assertEqual(pdb.tag_row(0, 0, 0, 1, True, "Genre")[:len(real)], real)
+
     def test_strings(self):
         self.assertEqual(pdb.string(""), b"\x03")
         self.assertEqual(pdb.string("Pink"), b"\x0bPink")  # as in rekordbox's colour rows
@@ -76,13 +103,34 @@ class Pdb(unittest.TestCase):
         self.assertEqual(read_string(row, offsets[14]), "/PIONEER/USBANLZ/x.DAT")
 
 
+class Grid(unittest.TestCase):
+    def test_constant(self):  # first beat 0.25 s before the start: begins on beat 2 of the bar
+        self.assertEqual(export.grid([-11025], 120, 44100, 0, 1.5), [(0.25, 2, 120), (0.75, 3, 120), (1.25, 4, 120)])
+
+    def test_variable(self):  # a BeatMap: each beat keeps Mixxx's position and the tempo to the next
+        beats = export.grid([0, 22050, 33075, 44100], 120, 44100, 0, 10)
+        self.assertEqual([(s, n, round(b)) for s, n, b in beats], [(0, 1, 120), (0.5, 2, 240), (0.75, 3, 240), (1.0, 4, 240)])
+
+
 class Anlz(unittest.TestCase):
-    def test_beats(self):
-        self.assertEqual(anlz.beats(0.25, 3, 120, 1.5), [(3, 12000, 250), (4, 12000, 750), (1, 12000, 1250)])
+    def test_folder_hash(self):  # pairs from real rekordbox exports (fragmede/rekordbox-pdb test data)
+        self.assertEqual(anlz.folder("/Contents/BABY GRAVY_Yung Gravy_bbno$/Baby Gravy 3/"
+                                     "BABY GRAVY, Yung Gravy, bbno$ - Super Smash .mp3"), "/PIONEER/USBANLZ/P011/00005719")
+        self.assertEqual(anlz.folder("/Contents/[a]pendics.shuffle/Framed And Defamed/01 A1 - It's In The Eyes.mp3"),
+                         "/PIONEER/USBANLZ/P017/0000CA47")
+
+    def test_waveforms(self):
+        levels = [(i % 300 / 300, 0.3, 0.1, 0.03) for i in range(4500)]  # 30 s
+        dat, ext = anlz.waveforms(levels)
+        self.assertEqual([t[:4] for t in dat], [b"PWAV", b"PWV2"])
+        self.assertEqual([len(t) for t in dat], [20 + 400, 20 + 100])
+        self.assertEqual([t[:4] for t in ext], [b"PWV3", b"PWV5", b"PWV4"])
+        self.assertEqual([len(t) for t in ext], [24 + 4500, 24 + 9000, 24 + 7200])
+        self.assertTrue(all(b & 31 <= 31 and b >> 5 <= 7 for b in dat[0][20:]))
 
     def test_files(self):
         marks = [Mark(0, False, 1.0, None, "drop", 0xFF8000), Mark(-1, True, 2.0, 3.0, "", 0)]
-        dat, ext = anlz.files("/Contents/a.mp3", [(1, 12000, 250)], marks)
+        dat, ext = anlz.files("/Contents/a.mp3", [(0.25, 1, 120.0)], marks, [0] * 401)
         for f in (dat, ext):
             self.assertEqual(f[:4], b"PMAI")
             self.assertEqual(struct.unpack(">I", f[8:12])[0], len(f))
@@ -105,13 +153,15 @@ class Stick(unittest.TestCase):
                     "artist='Ärtist: X', album='LP', beats=?, beats_version='BeatGrid-2.0'", (beatgrid(120.0, 0),))
         con.execute("INSERT INTO Playlists (id, name, position, hidden) VALUES (1, 'Set', 1, 0)")
         con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position) VALUES (1, 1, 1)")
+        con.execute("INSERT INTO crates (id, name) VALUES (1, 'Peak time')")
+        con.execute("INSERT INTO crate_tracks VALUES (1, 1)")
         con.commit()
         con.close()
         with closing(db.connect(d / "mixxx.sqlite")) as c:
             self.assertEqual(usb.write(c, stick, dry_run=True)["to_copy"], 1)
             self.assertFalse((stick / "PIONEER").exists())
             counts = usb.write(c, stick)
-        self.assertEqual((counts["tracks"], counts["playlists"]), (1, 1))
+        self.assertEqual((counts["tracks"], counts["playlists"]), (1, 2))
         audio = stick / "Contents" / "Ärtist_ X" / "LP" / "a.mp3"  # ':' isn't allowed on FAT
         self.assertEqual(audio.read_bytes(), src.read_bytes())
         tables = read_pdb((stick / "PIONEER/rekordbox/export.pdb").read_bytes())
@@ -121,9 +171,17 @@ class Stick(unittest.TestCase):
         anlz_path = read_string(track, offsets[14])
         dat = (stick / anlz_path[1:]).read_bytes()
         self.assertIn(b"PQTZ", dat)
+        self.assertTrue(anlz_path.startswith(anlz.folder("/Contents/Ärtist_ X/LP/a.mp3")))
+        ext_tables = read_pdb((stick / "PIONEER/rekordbox/exportExt.pdb").read_bytes())
+        tag_names = [read_string(r, 31) for r in ext_tables[pdb.EXT_TAGS]]
+        self.assertIn("Mixxx crates", tag_names)
+        self.assertNotIn("Untitled Column", tag_names)
+        crate_row = ext_tables[pdb.EXT_TAGS][tag_names.index("Peak time")]
+        (link,) = ext_tables[pdb.EXT_TAG_TRACKS]
+        self.assertEqual(struct.unpack_from("<II", link, 4), (1, struct.unpack_from("<I", crate_row, 20)[0]))
         self.assertEqual(len(tables[pdb.COLORS]), 8)
         self.assertEqual([read_string(r, 20) for r in tables[pdb.PLAYLIST_TREE]],
-                         ["Mixxx playlists", "Set", "Mixxx crates"])
+                         ["Mixxx playlists", "Set", "Mixxx crates", "Peak time"])
         with closing(db.connect(d / "mixxx.sqlite")) as c:  # again: nothing new to copy
             self.assertEqual(usb.write(c, stick)["to_copy"], 0)
 

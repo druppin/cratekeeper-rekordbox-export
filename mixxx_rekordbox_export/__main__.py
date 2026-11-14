@@ -34,7 +34,8 @@ def main(argv=None) -> int:
             with closing(db.connect(db_path)) as con:
                 c = usb.write(con, a.stick, a.crate, a.playlist, a.mp3_decoder, a.dry_run)
             print(f"{a.stick}: {c['tracks']} tracks ({c['to_copy']} to copy, {c['bytes'] / 1e9:.2f} GB), "
-                  f"{c['skipped']} skipped" + ("" if a.dry_run else f", {c['playlists']} playlists"))
+                  f"{c['skipped']} skipped" + ("" if a.dry_run else f", {c['playlists']} playlists, "
+                  f"{c['waveforms']} waveforms, {c['artwork']} covers"))
             return 0
         maps = [tuple(m.split("=", 1)) for m in a.map]
         if any(len(m) != 2 for m in maps):

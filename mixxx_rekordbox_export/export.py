@@ -59,13 +59,35 @@ def _varint(buf: bytes, i: int) -> tuple[int, int]:
             return (val - (1 << 64) if val >= 1 << 63 else val), i  # negative int32s are 10-byte varints
 
 
-def first_beat_frame(beats: bytes, version: str) -> int | None:
-    """Frame of the first beat. BeatGrid-2.0: field 2 (Beat) field 1; BeatMap-1.0: first field 1."""
+def beat_frames(beats: bytes, version: str) -> list[int]:
+    """Frames of the grid's beats. BeatGrid-2.0 (constant tempo): only the first, field 2 (Beat) field 1.
+    BeatMap-1.0 (variable tempo): every enabled beat, repeated field 1 (Beat: 1 frame, 2 enabled)."""
     beat_field = {"BeatGrid-2.0": 2, "BeatMap-1.0": 1}.get(version)
+    out = []
     for num, val in _fields(beats or b""):
         if num == beat_field:
-            return dict(_fields(val)).get(1, 0)
-    return None
+            beat = dict(_fields(val))
+            if beat.get(2, 1):
+                out.append(beat.get(1, 0))
+            if version == "BeatGrid-2.0":
+                break
+    return out
+
+
+def grid(frames: list[int], bpm: float, samplerate: int, offset_s: float, duration: float) -> list[tuple[float, int, float]]:
+    """Every beat inside the track as (seconds, beat in the bar 1-4, local BPM); at least the first one.
+    One frame: a constant grid at `bpm`. Several (a BeatMap): Mixxx's own beats, each with the tempo to
+    the next. The first beat is the downbeat (Mixxx stores none)."""
+    if len(frames) == 1:
+        step, first = 60 / bpm, frames[0] / samplerate + offset_s
+        count = max(1, int((duration - first) / step) + 2)
+        beats = [(first + k * step, bpm) for k in range(count)]
+    else:
+        secs = [f / samplerate + offset_s for f in frames]
+        tempos = [60 / (b - a) if b > a else bpm for a, b in zip(secs, secs[1:])]
+        beats = list(zip(secs, tempos + tempos[-1:]))
+    out = [(sec, i % 4 + 1, t) for i, (sec, t) in enumerate(beats) if sec >= 0]
+    return [b for b in out if b[0] < duration] or out[:1]
 
 
 # --- the export ------------------------------------------------------------------------------
@@ -146,7 +168,7 @@ def _marks(cues, samplerate: int, offset_s: float) -> list[Mark]:
 
 def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tuple[list[dict], int]:
     """The tracks to export as dicts: the library row's columns, plus `path` (as rekordbox should see
-    it), `source` (the file here), `grid` ((first beat s, its beat in the bar 1-4) or None) and
+    it), `source` (the file here), `offset_s` (Mixxx's timeline -> rekordbox's), `beats` (grid()) and
     `marks`. Also how many were skipped."""
     wanted = selected_tracks(con, crates, playlists)
     rows = con.execute("""SELECT l.*, t.location AS source, t.filesize FROM library l
@@ -167,18 +189,10 @@ def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> 
             skipped += 1
             continue
         t = dict(r)
-        offset_s = mp3.offset_ms(r["source"], mp3_decoder) / 1000
-        t["path"], t["grid"] = path, None
-        frame = first_beat_frame(r["beats"], r["beats_version"]) if r["bpm"] else None
-        if frame is not None:
-            if r["beats_version"] != "BeatGrid-2.0":
-                # shortcut: a BeatMap (variable tempo) is exported as a constant grid at its average BPM;
-                # emit one tempo per change if those tracks drift on the CDJ.
-                log.warning("variable-tempo grid exported as constant: %s", r["source"])
-            beat, first, battito = 60 / r["bpm"], frame / r["samplerate"] + offset_s, 1
-            while first < 0:  # a grid that starts before 0 s: begin at the first beat inside the track
-                first, battito = first + beat, battito % 4 + 1
-            t["grid"] = (first, battito)
+        offset_s = t["offset_s"] = mp3.offset_ms(r["source"], mp3_decoder) / 1000
+        t["path"] = path
+        frames = beat_frames(r["beats"], r["beats_version"]) if r["bpm"] else []
+        t["beats"] = grid(frames, r["bpm"], r["samplerate"], offset_s, r["duration"] or 0) if frames else []
         t["marks"] = _marks(cues.get(r["id"], []), r["samplerate"], offset_s)
         out.append(t)
     return out, skipped
@@ -207,9 +221,11 @@ def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tu
                     DateAdded=(r["datetime_added"] or "")[:10], BitRate=r["bitrate"], SampleRate=r["samplerate"],
                     Comment=r["comment"], PlayCount=r["timesplayed"], Rating=RATING.get(r["rating"] or 0, 0),
                     Location=location_url(r["path"]), Tonality=r["key"], Colour=nearest_colour(r["color"]))
-        if r["grid"]:
-            track.append(_el("TEMPO", Inizio=f"{r['grid'][0]:.3f}", Bpm=f"{r['bpm']:.2f}", Metro="4/4",
-                             Battito=r["grid"][1]))
+        last = None
+        for sec, n, bpm in r["beats"]:  # a TEMPO where the tempo changes; constant grids get one
+            if last is None or round(bpm, 2) != last:
+                track.append(_el("TEMPO", Inizio=f"{sec:.3f}", Bpm=f"{bpm:.2f}", Metro="4/4", Battito=n))
+                last = round(bpm, 2)
         for m in r["marks"]:
             hot = m.num >= 0
             track.append(_el("POSITION_MARK", Name=m.label, Type=4 if m.loop else 0, Start=f"{m.start:.3f}",

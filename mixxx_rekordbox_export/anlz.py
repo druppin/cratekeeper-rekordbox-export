@@ -2,9 +2,9 @@
 
 Layout from Deep Symmetry's analysis (crate-digger rekordbox_anlz.ksy, anlz.adoc) and pyrekordbox's
 structs; the file header values are copied from real rekordbox files. Big-endian.
-We write the path, beat grid and cues. shortcut: no waveforms (PWAV/PWV2-5) or VBR seek index
-(PVBR is all zeros, as rekordbox writes it for constant-bitrate files), so players show no waveform
-and seeking in VBR MP3s may be off; add them from decoded audio if that matters on the decks.
+We write the path, seek index, beat grid, cues and waveforms (blue and colour, preview and detail).
+shortcut: no .2EX file (CDJ-3000 3-band waveforms) and no song structure (PSSI); the CDJ-3000 then
+shows the colour waveform. Add them if one is wanted.
 """
 import struct
 
@@ -48,15 +48,6 @@ def _path(path: str) -> bytes:
     return _tag(b"PPTH", struct.pack(">I", len(p)), p)
 
 
-def beats(first: float, bar_beat: int, bpm: float, duration: float) -> list[tuple[int, int, int]]:
-    """(beat in bar 1-4, BPM x 100, ms) for every beat from `first` to the end."""
-    out, t, n, step = [], first, bar_beat, 60 / bpm
-    while t < duration:
-        out.append((n, round(bpm * 100), round(t * 1000)))
-        t, n = t + step, n % 4 + 1
-    return out
-
-
 def _grid(entries) -> bytes:
     return _tag(b"PQTZ", struct.pack(">III", 0, 0x80000, len(entries)),
                 b"".join(struct.pack(">HHI", *e) for e in entries))
@@ -92,12 +83,82 @@ def _cue_list_2(hot: bool, marks: list[Mark]) -> bytes:
     return _tag(b"PCO2", struct.pack(">IHH", int(hot), len(entries), 0), b"".join(entries))
 
 
-def files(audio_path: str, grid_beats, marks: list[Mark]) -> tuple[bytes, bytes]:
-    """(ANLZ0000.DAT, ANLZ0000.EXT) contents. audio_path is the track's path on the stick."""
+def folder(audio_path: str) -> str:
+    """The folder a player looks in for a track's analysis: it computes it from the audio path, and
+    ignores the path in export.pdb (cdj2000-emulator#53; checked here against all 13 tracks of two
+    real rekordbox exports). Two tracks can share one; the second gets ANLZ0001, and so on."""
+    n = 0
+    units = audio_path.encode("utf-16-le")
+    for k in range(0, len(units), 2):
+        c = units[k] | units[k + 1] << 8
+        n = ((n * 0x5BC9 + c) * 0x93B5 + c) & 0xFFFFFFFF
+    n %= 200003
+    p = sum((n >> bit & 1) << i for i, bit in enumerate((0, 2, 6, 7, 9, 13, 16)))
+    return f"/PIONEER/USBANLZ/P{p:03X}/{n:08X}"
+
+
+# --- waveforms -----------------------------------------------------------------------------------
+# From audio.levels() (full, low, mid, high per 1/150 s). Bit layouts per Deep Symmetry; how tall
+# and how white is ours: scaled so the averages match a real rekordbox file (detail height ~6 of 31,
+# preview ~15 of 31, tiny ~11 of 15, colour mostly bass red), since rekordbox's own maths is unknown.
+
+def _columns(rows: list, n: int) -> list[list]:
+    size = len(rows)
+    return [rows[c * size // n:max(c * size // n + 1, (c + 1) * size // n)] for c in range(n)] if size else [[]] * n
+
+
+def waveforms(levels: list[tuple[float, float, float, float]]) -> tuple[list[bytes], list[bytes]]:
+    """([PWAV, PWV2] for .DAT, [PWV3, PWV5, PWV4] for .EXT)."""
+    mean = sum(lv[0] for lv in levels) / len(levels) if levels else 0
+    heights, whites, colours = [], [], []
+    for full, low, mid, high in levels:
+        h = min(31, round(6.2 * full / mean)) if mean else 0
+        bands = low + mid + high
+        top = max(low, mid, high) or 1
+        heights.append(h)
+        whites.append(min(7, round(7 * 2.5 * high / bands)) if bands else 0)
+        colours.append((round(7 * low / top), round(7 * mid / top), round(7 * high / top)))
+    avg = lambda xs: sum(xs) / len(xs) if xs else 0
+    preview = bytes(min(31, round(2.4 * avg(hs))) | round(avg(ws)) << 5
+                    for hs, ws in zip(_columns(heights, 400), _columns(whites, 400)))
+    tiny = bytes(min(15, round(1.8 * avg(hs))) for hs in _columns(heights, 100))
+    detail = bytes(h | w << 5 for h, w in zip(heights, whites))
+    colour = b"".join(struct.pack(">H", r << 13 | g << 10 | b << 7 | h << 2) for (r, g, b), h in zip(colours, heights))
+    # colour preview, 6 bytes a column; Beat Link reads bytes 3-5 as low, mid, high heights
+    cols = [tuple(avg([lv[c] for lv in col]) for c in range(4)) for col in _columns(levels, 1200)]
+    peak = [max((col[c] for col in cols), default=0) or 1.0 for c in range(4)]
+    colour_preview = b"".join(bytes([
+        min(255, round(120 * col[3] / peak[3])), round(255 * col[0] / peak[0]), round(120 * col[0] / peak[0]),
+        round(110 * col[1] / peak[1]), round(72 * col[2] / peak[2]), round(39 * col[3] / peak[3])]) for col in cols)
+    dat = [_tag(b"PWAV", struct.pack(">II", len(preview), 0x10000), preview),
+           _tag(b"PWV2", struct.pack(">II", len(tiny), 0x10000), tiny)]
+    ext = [_tag(b"PWV3", struct.pack(">III", 1, len(detail), 0x960000), detail),
+           _tag(b"PWV5", struct.pack(">III", 2, len(heights), 0x960305), colour),
+           _tag(b"PWV4", struct.pack(">III", 6, len(cols), 0), colour_preview)]
+    return dat, ext
+
+
+def files(audio_path: str, beats, marks: list[Mark], seek: list[int], waves=([], [])) -> tuple[bytes, bytes]:
+    """(ANLZ DAT, EXT) contents. audio_path: the track's path on the stick; beats: export.grid();
+    seek: mp3.seek_index(); waves: waveforms() or ([], []) for none. Tags in rekordbox's order."""
     hot = sorted((m for m in marks if m.num >= 0), key=lambda m: m.num)
     mem = sorted((m for m in marks if m.num < 0), key=lambda m: m.start)
-    dat = _file([_path(audio_path), _tag(b"PVBR", struct.pack(">I", 0), bytes(4 * 401)), _grid(grid_beats),
-                 _cue_list(True, hot), _cue_list(False, mem)])
-    ext = _file([_path(audio_path), _cue_list(True, hot), _cue_list(False, mem),
-                 _cue_list_2(True, hot), _cue_list_2(False, mem)])
+    wave_dat, wave_ext = waves
+    grid = _grid([(n, round(bpm * 100), round(sec * 1000)) for sec, n, bpm in beats])
+    dat = _file([_path(audio_path), _tag(b"PVBR", struct.pack(">I", 0), struct.pack(">401I", *seek)), grid,
+                 *wave_dat, _cue_list(True, hot), _cue_list(False, mem)])
+    ext = _file([_path(audio_path), *wave_ext[:1], _cue_list(True, hot), _cue_list(False, mem),
+                 _cue_list_2(True, hot), _cue_list_2(False, mem), *wave_ext[1:]])
     return dat, ext
+
+
+def read_tags(data: bytes) -> dict[bytes, bytes]:
+    """{fourcc: whole tag} of an ANLZ file, to reuse waveforms already on the stick."""
+    out, i = {}, struct.unpack(">I", data[4:8])[0] if data[:4] == b"PMAI" else len(data)
+    while i + 12 <= len(data):
+        size = struct.unpack(">I", data[i + 8:i + 12])[0]
+        if size < 12:
+            break
+        out[data[i:i + 4]] = data[i:i + size]
+        i += size
+    return out

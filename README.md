@@ -11,11 +11,14 @@ uv run python -m mixxx_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Musi
 ```
 
 - **usb**: writes a stick a CDJ/XDJ reads, with no rekordbox involved: audio copied to
-  `/Contents/<artist>/<album>/`, `PIONEER/rekordbox/export.pdb` (tracks, artists, albums, genres, keys,
-  colours, ratings, your playlists and crates in "Mixxx playlists" / "Mixxx crates" folders), and per
-  track `PIONEER/USBANLZ/.../ANLZ0000.DAT` + `.EXT` (beatgrid, hot cues A-H with names and colours,
-  memory cues, loops). Re-running only copies new audio. Checks free space first; writes `export.pdb`
-  last. Use a FAT32 or exFAT stick.
+  `/Contents/<artist>/<album>/`; `PIONEER/rekordbox/export.pdb` (tracks, artists, albums, genres, keys,
+  colours, ratings, cover art, your playlists and crates in "Mixxx playlists" / "Mixxx crates" folders);
+  `exportExt.pdb` with each crate as a My Tag (category "Mixxx crates"); per track an ANLZ `.DAT` +
+  `.EXT` (beatgrid, including Mixxx's variable-tempo beat maps; hot cues A-H with names and colours;
+  memory cues; loops; the VBR seek index; blue and colour waveforms, preview and detail); and cover art
+  at 80x80 and 240x240. Re-running only copies new audio and reuses waveforms already on the stick.
+  Checks free space first; writes the databases last. Use a FAT32 or exFAT stick. Waveforms and art need
+  the `ffmpeg` command (Mixxx depends on it); about 0.7 s a track the first time.
 - **xml**: a `rekordbox.xml` for rekordbox to import, with the same data.
 - **Harness mod** `rekordbox-export`: after Mixxx closes (`python -m mixxx_harness launch`) it
   rewrites `<state_dir>/rekordbox.xml`.
@@ -31,17 +34,28 @@ rekordbox itself writes, taken from real exports (fragmede/rekordbox-pdb test da
 data), and the page layout mimics rekordbox's. `standard_rows.py` holds the rows rekordbox puts in
 every export (colours, columns, two unknown tables), byte for byte.
 
-**Not in the stick yet:** waveforms (players show none; the music plays), the VBR seek index (seeking in
-VBR MP3s may be off), artwork, `exportExt.pdb` (My Tags). Variable-tempo grids are exported as constant.
+Where the format details come from, beyond those docs:
+- ANLZ folders: players compute them from the audio path and ignore the one in export.pdb
+  (cdj2000-emulator#53); the hash matches all 13 tracks of two real rekordbox exports.
+- VBR seek index (PVBR): open-sustain/sustain#290's decoding of rekordbox's exports.
+- Waveforms: bit layouts per Deep Symmetry; the levels are ours (ffmpeg band filters), scaled so the
+  averages match a real rekordbox file. They look right, not identical to rekordbox's.
+- My Tags: rekordbox's default categories and tags, copied from a real exportExt.pdb.
+
+**Not in the stick:** the CDJ-3000's 3-band waveforms (.2EX; it shows the colour waveform instead),
+phrase analysis (PSSI), and FLAC seek indexes (PVB2; FLAC seeking worked without them on an XDJ-XZ,
+per sustain#290). Mixxx stores no downbeat, so bar 1 is the first beat of the grid.
 
 Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harness, never the real one).
 
 ## Status (2026-11-14)
 
-- xml: run on the real library (1088 tracks, 66 lists, ~1 s).
-- usb: full library builds an export.pdb in 1.6 s (1088 tracks, 167 pages); it and a 14-track stick
-  read back with crate-digger's Kaitai parser with every reference resolving. ANLZ cue and grid times
-  match Mixxx's to the millisecond; the ANLZ file header is byte-identical to rekordbox's.
+- xml: run on the real library (1088 tracks, 66 lists, ~1 s); variable-tempo tracks get a TEMPO at each
+  tempo change.
+- usb: export.pdb (1088 tracks) and exportExt.pdb (46 crate tags, 1541 links) read back with
+  crate-digger's Kaitai parser, every reference resolving. A real 14-track stick: covers linked, ANLZ
+  cue and grid times match Mixxx's to the millisecond, waveform averages match rekordbox's, re-run
+  leaves the ANLZ files byte-identical.
 - MP3 offsets match mixxx-utils' eyed3 version on all 1082 MP3s present.
 - **Not yet tried on a CDJ or in rekordbox.** Try a spare stick and a few tracks first
   (`--playlist`), and check grid and cues against Mixxx before a gig.
