@@ -15,7 +15,7 @@ uv run python -m mixxx_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Musi
   colours, ratings, cover art, your playlists and crates in "Mixxx playlists" / "Mixxx crates" folders);
   `exportExt.pdb` with each crate as a My Tag (category "Mixxx crates"); per track an ANLZ `.DAT` +
   `.EXT` (beatgrid, including Mixxx's variable-tempo beat maps; hot cues A-H with names and colours;
-  memory cues; loops; the VBR seek index; blue and colour waveforms, preview and detail); and cover art
+  memory cues; loops; the VBR seek index; blue and colour waveforms, preview and detail; phrases); and cover art
   at 80x80 and 240x240. Re-running only copies new audio and reuses waveforms already on the stick.
   Checks free space first; writes the databases last. Use a FAT32 or exFAT stick. Waveforms and art need
   the `ffmpeg` command (Mixxx depends on it); about 0.7 s a track the first time.
@@ -41,9 +41,15 @@ Where the format details come from, beyond those docs:
 - Waveforms: bit layouts per Deep Symmetry; the levels are ours (ffmpeg band filters), scaled so the
   averages match a real rekordbox file. They look right, not identical to rekordbox's.
 - My Tags: rekordbox's default categories and tags, copied from a real exportExt.pdb.
+- Phrases (PSSI, what CDJ-3000s show and use for lighting): Mixxx has no phrase analysis, so
+  `phrases.py` makes one: 16-beat blocks from the grid's first beat, labelled Intro / Up / Down / Chorus /
+  Outro (rekordbox's "high" mood) by energy and bass from the colour waveform, with a rising block into a
+  drop as Up, and your Mixxx intro/outro markers deciding Intro and Outro when set. It finds drops,
+  builds and breakdowns; it doesn't do rekordbox's verse labels or fill-ins. Masked as rekordbox 6+
+  writes it (mask checked against a real file).
 
-**Not in the stick:** the CDJ-3000's 3-band waveforms (.2EX; it shows the colour waveform instead),
-phrase analysis (PSSI), and FLAC seek indexes (PVB2; FLAC seeking worked without them on an XDJ-XZ,
+**Not in the stick:** the CDJ-3000's 3-band waveforms (.2EX; it shows the colour waveform instead)
+and FLAC seek indexes (PVB2; FLAC seeking worked without them on an XDJ-XZ,
 per sustain#290). Mixxx stores no downbeat, so bar 1 is the first beat of the grid.
 
 Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harness, never the real one).
@@ -55,7 +61,8 @@ Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harn
 - usb: export.pdb (1088 tracks) and exportExt.pdb (46 crate tags, 1541 links) read back with
   crate-digger's Kaitai parser, every reference resolving. A real 14-track stick: covers linked, ANLZ
   cue and grid times match Mixxx's to the millisecond, waveform averages match rekordbox's, re-run
-  leaves the ANLZ files byte-identical.
+  leaves the ANLZ files byte-identical. Phrases drawn under a track's waveform line up with its drops
+  and breakdowns.
 - MP3 offsets match mixxx-utils' eyed3 version on all 1082 MP3s present.
 - **Not yet tried on a CDJ or in rekordbox.** Try a spare stick and a few tracks first
   (`--playlist`), and check grid and cues against Mixxx before a gig.

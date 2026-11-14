@@ -17,7 +17,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from mixxx_rekordbox_export import anlz, audio, export, mp3, pdb
+from mixxx_rekordbox_export import anlz, audio, export, mp3, pdb, phrases
 from mixxx_rekordbox_export.standard_rows import DATE_AT, EXT_TABLE_7, EXT_TAGS, HISTORY
 
 log = logging.getLogger("mixxx_rekordbox_export")
@@ -115,7 +115,7 @@ def _artwork(stick: Path, tracks: list[dict], pool, use_ffmpeg: bool) -> dict[st
 
 
 def _track_files(stick: Path, t: dict, dest: str, dat_path: str, copied: bool, use_ffmpeg: bool) -> bool:
-    """Write a track's ANLZ .DAT and .EXT. Returns whether it has waveforms."""
+    """Write a track's ANLZ .DAT and .EXT (with phrases when it has a waveform). Returns whether it has waveforms."""
     dat_file = stick / dat_path[1:]
     ext_file = dat_file.with_suffix(".EXT")
     waves = ([], [])
@@ -129,7 +129,11 @@ def _track_files(stick: Path, t: dict, dest: str, dat_path: str, copied: bool, u
             waves = anlz.waveforms(levels)
         else:
             log.warning("no waveform, ffmpeg couldn't decode %s", t["source"])
-    dat, ext = anlz.files(dest, t["beats"], t["marks"], mp3.seek_index(t["source"]), waves)
+    song_structure = None
+    if waves[1]:  # phrases from the colour waveform (PWV5, after its 24-byte tag header)
+        found, end = phrases.label(t["beats"], phrases.energy(waves[1][1][24:]), t["intro_end"], t["outro_start"])
+        song_structure = phrases.tag(found, end) if found else None
+    dat, ext = anlz.files(dest, t["beats"], t["marks"], mp3.seek_index(t["source"]), waves, song_structure)
     dat_file.parent.mkdir(parents=True, exist_ok=True)
     dat_file.write_bytes(dat)
     ext_file.write_bytes(ext)

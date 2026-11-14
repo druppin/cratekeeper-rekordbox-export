@@ -3,8 +3,8 @@
 Layout from Deep Symmetry's analysis (crate-digger rekordbox_anlz.ksy, anlz.adoc) and pyrekordbox's
 structs; the file header values are copied from real rekordbox files. Big-endian.
 We write the path, seek index, beat grid, cues and waveforms (blue and colour, preview and detail).
-shortcut: no .2EX file (CDJ-3000 3-band waveforms) and no song structure (PSSI); the CDJ-3000 then
-shows the colour waveform. Add them if one is wanted.
+Phrases (PSSI) come from phrases.py. shortcut: no .2EX file (CDJ-3000 3-band waveforms); the
+CDJ-3000 then shows the colour waveform. Add it if wanted.
 """
 import struct
 
@@ -138,9 +138,11 @@ def waveforms(levels: list[tuple[float, float, float, float]]) -> tuple[list[byt
     return dat, ext
 
 
-def files(audio_path: str, beats, marks: list[Mark], seek: list[int], waves=([], [])) -> tuple[bytes, bytes]:
+def files(audio_path: str, beats, marks: list[Mark], seek: list[int], waves=([], []),
+          song_structure: bytes | None = None) -> tuple[bytes, bytes]:
     """(ANLZ DAT, EXT) contents. audio_path: the track's path on the stick; beats: export.grid();
-    seek: mp3.seek_index(); waves: waveforms() or ([], []) for none. Tags in rekordbox's order."""
+    seek: mp3.seek_index(); waves: waveforms() or ([], []) for none; song_structure: phrases.tag().
+    Tags in rekordbox's order."""
     hot = sorted((m for m in marks if m.num >= 0), key=lambda m: m.num)
     mem = sorted((m for m in marks if m.num < 0), key=lambda m: m.start)
     wave_dat, wave_ext = waves
@@ -148,7 +150,8 @@ def files(audio_path: str, beats, marks: list[Mark], seek: list[int], waves=([],
     dat = _file([_path(audio_path), _tag(b"PVBR", struct.pack(">I", 0), struct.pack(">401I", *seek)), grid,
                  *wave_dat, _cue_list(True, hot), _cue_list(False, mem)])
     ext = _file([_path(audio_path), *wave_ext[:1], _cue_list(True, hot), _cue_list(False, mem),
-                 _cue_list_2(True, hot), _cue_list_2(False, mem), *wave_ext[1:]])
+                 _cue_list_2(True, hot), _cue_list_2(False, mem), *wave_ext[1:],
+                 *([song_structure] if song_structure else [])])
     return dat, ext
 
 

@@ -17,7 +17,7 @@ from mixxx_rekordbox_export import mp3
 log = logging.getLogger("mixxx_rekordbox_export")
 
 # Mixxx cue types (mixxx::CueType). Seen in a real 2.5.6 library: 1, 2, 4, 6, 7, 8.
-HOT_CUE, MAIN_CUE, LOOP = 1, 2, 4
+HOT_CUE, MAIN_CUE, LOOP, INTRO, OUTRO = 1, 2, 4, 6, 7
 # Cue positions are samples of Mixxx's stereo engine, whatever the file's channel count.
 ENGINE_CHANNELS = 2
 # Formats rekordbox and CDJs play (mixxx-utils dropped ogg and opus).
@@ -169,7 +169,7 @@ def _marks(cues, samplerate: int, offset_s: float) -> list[Mark]:
 def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tuple[list[dict], int]:
     """The tracks to export as dicts: the library row's columns, plus `path` (as rekordbox should see
     it), `source` (the file here), `offset_s` (Mixxx's timeline -> rekordbox's), `beats` (grid()) and
-    `marks`. Also how many were skipped."""
+    `marks`, `intro_end` and `outro_start` (s or None). Also how many were skipped."""
     wanted = selected_tracks(con, crates, playlists)
     rows = con.execute("""SELECT l.*, t.location AS source, t.filesize FROM library l
                           JOIN track_locations t ON t.id = l.location
@@ -194,6 +194,11 @@ def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> 
         frames = beat_frames(r["beats"], r["beats_version"]) if r["bpm"] else []
         t["beats"] = grid(frames, r["bpm"], r["samplerate"], offset_s, r["duration"] or 0) if frames else []
         t["marks"] = _marks(cues.get(r["id"], []), r["samplerate"], offset_s)
+        # Mixxx's intro (start + length) and outro markers, in seconds, for phrase analysis
+        sec = lambda pos: pos / (ENGINE_CHANNELS * r["samplerate"]) + offset_s
+        t["intro_end"] = next((sec(c["position"] + c["length"]) for c in cues.get(r["id"], [])
+                               if c["type"] == INTRO and c["length"] > 0), None)
+        t["outro_start"] = next((sec(c["position"]) for c in cues.get(r["id"], []) if c["type"] == OUTRO), None)
         out.append(t)
     return out, skipped
 
