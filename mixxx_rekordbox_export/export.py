@@ -9,6 +9,7 @@ import datetime
 import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote
 
 from mixxx_rekordbox_export import mp3
@@ -117,7 +118,16 @@ def _el(tag: str, **attrs) -> ET.Element:
     return ET.Element(tag, {k: str(v) for k, v in attrs.items() if v not in (None, "")})
 
 
-def _marks(cues, samplerate: int, offset_s: float) -> list[ET.Element]:
+class Mark(NamedTuple):
+    num: int  # -1 memory cue, 0-7 hot cue A-H
+    loop: bool
+    start: float  # seconds, rekordbox's timeline
+    end: float | None
+    label: str
+    rgb: int  # 0xRRGGBB
+
+
+def _marks(cues, samplerate: int, offset_s: float) -> list[Mark]:
     """Hot cues become a hot cue and a memory cue (CDJs without pads still see them, as mixxx-utils
     did); loops keep their pad if they have one; the main cue becomes a memory cue."""
     out = []
@@ -127,69 +137,91 @@ def _marks(cues, samplerate: int, offset_s: float) -> list[ET.Element]:
             continue
         loop = c["type"] == LOOP and c["length"] > 0
         end = start + c["length"] / (ENGINE_CHANNELS * samplerate) if loop else None
-        common = dict(Name=c["label"], Type=4 if loop else 0, Start=f"{start:.3f}",
-                      End=f"{end:.3f}" if loop else None)
         if c["type"] in (HOT_CUE, LOOP) and 0 <= c["hotcue"] <= 7:  # rekordbox has pads A-H
-            col = c["color"] & 0xFFFFFF
-            out.append(_el("POSITION_MARK", **common, Num=c["hotcue"],
-                           Red=col >> 16, Green=col >> 8 & 255, Blue=col & 255))
+            out.append(Mark(c["hotcue"], loop, start, end, c["label"], c["color"] & 0xFFFFFF))
         if c["type"] in (HOT_CUE, MAIN_CUE, LOOP) and (c["type"] != LOOP or loop):
-            out.append(_el("POSITION_MARK", **common, Num=-1))
+            out.append(Mark(-1, loop, start, end, c["label"], 0))
     return out
 
 
-def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tuple[ET.ElementTree, dict]:
-    """The rekordbox.xml tree and counts {'tracks', 'skipped', 'playlists'}."""
+def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tuple[list[dict], int]:
+    """The tracks to export as dicts: the library row's columns, plus `path` (as rekordbox should see
+    it), `source` (the file here), `grid` ((first beat s, its beat in the bar 1-4) or None) and
+    `marks`. Also how many were skipped."""
     wanted = selected_tracks(con, crates, playlists)
-    rows = con.execute("""SELECT l.*, t.location AS path, t.filesize FROM library l
+    rows = con.execute("""SELECT l.*, t.location AS source, t.filesize FROM library l
                           JOIN track_locations t ON t.id = l.location
                           WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 ORDER BY l.id""").fetchall()
     cues: dict[int, list] = {}
     for c in con.execute("SELECT track_id, type, position, length, hotcue, label, color FROM cues "
                          "WHERE position >= 0 ORDER BY track_id, hotcue, position"):
         cues.setdefault(c["track_id"], []).append(c)
-
-    collection, exported, skipped = _el("COLLECTION"), set(), 0
+    out, skipped = [], 0
     for r in rows:
         if wanted is not None and r["id"] not in wanted:
             continue
-        path = map_path(r["path"], list(maps))
+        path = map_path(r["source"], list(maps))
         if (r["filetype"] or "").lower() not in PLAYABLE or path is None or not r["samplerate"]:
-            log.warning("skipped %s: %s", r["path"], "outside every --map" if path is None else
+            log.warning("skipped %s: %s", r["source"], "outside every --map" if path is None else
                         "no sample rate (not analysed)" if not r["samplerate"] else f"{r['filetype']} won't play on CDJs")
             skipped += 1
             continue
-        offset_s = mp3.offset_ms(r["path"], mp3_decoder) / 1000
-        added = (r["datetime_added"] or "")[:10]
-        track = _el("TRACK", TrackID=r["id"], Name=r["title"], Artist=r["artist"], Composer=r["composer"],
-                    Album=r["album"], Grouping=r["grouping"], Genre=r["genre"], Size=r["filesize"],
-                    TotalTime=round(r["duration"] or 0),  # needed for cues to work (mixxx-utils)
-                    TrackNumber=r["tracknumber"], Year=r["year"], AverageBpm=f"{r['bpm']:.2f}" if r["bpm"] else None,
-                    DateAdded=added, BitRate=r["bitrate"], SampleRate=r["samplerate"], Comment=r["comment"],
-                    PlayCount=r["timesplayed"], Rating=RATING.get(r["rating"] or 0, 0),
-                    Location=location_url(path), Tonality=r["key"], Colour=nearest_colour(r["color"]))
+        t = dict(r)
+        offset_s = mp3.offset_ms(r["source"], mp3_decoder) / 1000
+        t["path"], t["grid"] = path, None
         frame = first_beat_frame(r["beats"], r["beats_version"]) if r["bpm"] else None
         if frame is not None:
             if r["beats_version"] != "BeatGrid-2.0":
                 # shortcut: a BeatMap (variable tempo) is exported as a constant grid at its average BPM;
-                # emit one TEMPO per tempo change if those tracks drift on the CDJ.
-                log.warning("variable-tempo grid exported as constant: %s", r["path"])
-            beat, inizio, battito = 60 / r["bpm"], frame / r["samplerate"] + offset_s, 1
-            while inizio < 0:  # a grid that starts before 0 s: begin at the first beat inside the track
-                inizio, battito = inizio + beat, battito % 4 + 1
-            track.append(_el("TEMPO", Inizio=f"{inizio:.3f}", Bpm=f"{r['bpm']:.2f}", Metro="4/4", Battito=battito))
-        track.extend(_marks(cues.get(r["id"], []), r["samplerate"], offset_s))
+                # emit one tempo per change if those tracks drift on the CDJ.
+                log.warning("variable-tempo grid exported as constant: %s", r["source"])
+            beat, first, battito = 60 / r["bpm"], frame / r["samplerate"] + offset_s, 1
+            while first < 0:  # a grid that starts before 0 s: begin at the first beat inside the track
+                first, battito = first + beat, battito % 4 + 1
+            t["grid"] = (first, battito)
+        t["marks"] = _marks(cues.get(r["id"], []), r["samplerate"], offset_s)
+        out.append(t)
+    return out, skipped
+
+
+def lists(con, exported: set[int], crates=(), playlists=()) -> list[tuple[str, list[tuple[str, list[int]]]]]:
+    """[(folder, [(list name, track ids in order)])]: Mixxx playlists and crates, only exported tracks.
+    With a selection, only the named lists."""
+    out = []
+    for title, found, names in (("Mixxx playlists", _playlists(con), playlists), ("Mixxx crates", _crates(con), crates)):
+        if crates or playlists:
+            found = [(n, ids) for n, ids in found if n in names]
+        out.append((title, [(n, [i for i in ids if i in exported]) for n, ids in found]))
+    return out
+
+
+def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tuple[ET.ElementTree, dict]:
+    """The rekordbox.xml tree and counts {'tracks', 'skipped', 'playlists'}."""
+    tracks, skipped = collect(con, maps, crates, playlists, mp3_decoder)
+    collection = _el("COLLECTION", Entries=len(tracks))
+    for r in tracks:
+        track = _el("TRACK", TrackID=r["id"], Name=r["title"], Artist=r["artist"], Composer=r["composer"],
+                    Album=r["album"], Grouping=r["grouping"], Genre=r["genre"], Size=r["filesize"],
+                    TotalTime=round(r["duration"] or 0),  # needed for cues to work (mixxx-utils)
+                    TrackNumber=r["tracknumber"], Year=r["year"], AverageBpm=f"{r['bpm']:.2f}" if r["bpm"] else None,
+                    DateAdded=(r["datetime_added"] or "")[:10], BitRate=r["bitrate"], SampleRate=r["samplerate"],
+                    Comment=r["comment"], PlayCount=r["timesplayed"], Rating=RATING.get(r["rating"] or 0, 0),
+                    Location=location_url(r["path"]), Tonality=r["key"], Colour=nearest_colour(r["color"]))
+        if r["grid"]:
+            track.append(_el("TEMPO", Inizio=f"{r['grid'][0]:.3f}", Bpm=f"{r['bpm']:.2f}", Metro="4/4",
+                             Battito=r["grid"][1]))
+        for m in r["marks"]:
+            hot = m.num >= 0
+            track.append(_el("POSITION_MARK", Name=m.label, Type=4 if m.loop else 0, Start=f"{m.start:.3f}",
+                             End=f"{m.end:.3f}" if m.loop else None, Num=m.num,
+                             Red=m.rgb >> 16 if hot else None, Green=m.rgb >> 8 & 255 if hot else None,
+                             Blue=m.rgb & 255 if hot else None))
         collection.append(track)
-        exported.add(r["id"])
-    collection.set("Entries", str(len(exported)))
 
     folders = []
-    for title, lists in (("Mixxx playlists", _playlists(con)), ("Mixxx crates", _crates(con))):
-        if wanted is not None:  # with a selection, only the named lists
-            lists = [(n, ids) for n, ids in lists if n in (playlists if title == "Mixxx playlists" else crates)]
-        folder = _el("NODE", Type=0, Name=title, Count=len(lists))
-        for name, ids in lists:
-            ids = [i for i in ids if i in exported]
+    for title, found in lists(con, {t["id"] for t in tracks}, crates, playlists):
+        folder = _el("NODE", Type=0, Name=title, Count=len(found))
+        for name, ids in found:
             node = _el("NODE", Type=1, Name=name, KeyType=0, Entries=len(ids))
             node.extend(_el("TRACK", Key=i) for i in ids)
             folder.append(node)
@@ -204,8 +236,7 @@ def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tu
     root.append(playlists_el)
     tree = ET.ElementTree(root)
     ET.indent(tree)
-    return tree, {"tracks": len(exported), "skipped": skipped,
-                  "playlists": sum(len(f) for f in folders)}
+    return tree, {"tracks": len(tracks), "skipped": skipped, "playlists": sum(len(f) for f in folders)}
 
 
 def _playlists(con) -> list[tuple[str, list[int]]]:

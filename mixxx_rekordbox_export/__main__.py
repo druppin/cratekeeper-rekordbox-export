@@ -1,4 +1,4 @@
-"""python -m mixxx_rekordbox_export xml OUT ...  (see README)"""
+"""python -m mixxx_rekordbox_export xml OUT | usb STICK ...  (see README)"""
 import argparse
 import logging
 import sys
@@ -6,7 +6,7 @@ from contextlib import closing
 
 from mixxx_harness import db, host
 
-from mixxx_rekordbox_export import export, mp3
+from mixxx_rekordbox_export import export, mp3, usb
 
 
 def main(argv=None) -> int:
@@ -22,10 +22,20 @@ def main(argv=None) -> int:
                         "tracks under no --map are skipped")
     x.add_argument("--mp3-decoder", choices=mp3.DECODERS, default="MAD",
                    help="the decoder Mixxx analysed with, for the grid offset (default MAD)")
+    u = sub.add_parser("usb", help="write a Pioneer DJ USB stick (no rekordbox needed)")
+    u.add_argument("stick", help="the stick's mount point")
+    u.add_argument("--dry-run", action="store_true", help="count what would be copied; write nothing")
+    u.add_argument("--mp3-decoder", choices=mp3.DECODERS, default="MAD", help="as for xml")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db_path = a.db or host.load_config().mixxx_db
     try:
+        if a.cmd == "usb":
+            with closing(db.connect(db_path)) as con:
+                c = usb.write(con, a.stick, a.crate, a.playlist, a.mp3_decoder, a.dry_run)
+            print(f"{a.stick}: {c['tracks']} tracks ({c['to_copy']} to copy, {c['bytes'] / 1e9:.2f} GB), "
+                  f"{c['skipped']} skipped" + ("" if a.dry_run else f", {c['playlists']} playlists"))
+            return 0
         maps = [tuple(m.split("=", 1)) for m in a.map]
         if any(len(m) != 2 for m in maps):
             p.error("--map takes FROM=TO")

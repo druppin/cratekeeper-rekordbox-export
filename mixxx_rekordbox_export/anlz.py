@@ -1,0 +1,103 @@
+"""Write the per-track analysis files players load with a track (ANLZ0000.DAT and .EXT).
+
+Layout from Deep Symmetry's analysis (crate-digger rekordbox_anlz.ksy, anlz.adoc) and pyrekordbox's
+structs; the file header values are copied from real rekordbox files. Big-endian.
+We write the path, beat grid and cues. shortcut: no waveforms (PWAV/PWV2-5) or VBR seek index
+(PVBR is all zeros, as rekordbox writes it for constant-bitrate files), so players show no waveform
+and seeking in VBR MP3s may be off; add them from decoded audio if that matters on the decks.
+"""
+import struct
+
+from mixxx_rekordbox_export.export import Mark
+
+# rekordbox's 4x4 hot cue palettes: code -> RGB (Beat Link's CueList.findRekordboxColor)
+HOT_CUE_COLOURS = {
+    0x01: 0x305AFF, 0x02: 0x5073FF, 0x03: 0x508CFF, 0x04: 0x50A0FF, 0x05: 0x50B4FF, 0x06: 0x50B0F2,
+    0x07: 0x50AEE8, 0x08: 0x45ACDB, 0x09: 0x00E0FF, 0x0A: 0x19DAF0, 0x0B: 0x32D2E6, 0x0C: 0x21B4B9,
+    0x0D: 0x20AAA0, 0x0E: 0x1FA392, 0x0F: 0x19A08C, 0x10: 0x14A584, 0x11: 0x14AA7D, 0x12: 0x10B176,
+    0x13: 0x30D26E, 0x14: 0x37DE5A, 0x15: 0x3CEB50, 0x16: 0x28E214, 0x17: 0x7DC13D, 0x18: 0x8CC832,
+    0x19: 0x9BD723, 0x1A: 0xA5E116, 0x1B: 0xA5DC0A, 0x1C: 0xAAD208, 0x1D: 0xB4C805, 0x1E: 0xB4BE04,
+    0x1F: 0xBAB404, 0x20: 0xC3AF04, 0x21: 0xE1AA00, 0x22: 0xFFA000, 0x23: 0xFF9600, 0x24: 0xFF8C00,
+    0x25: 0xFF7500, 0x26: 0xE0641B, 0x27: 0xE0461E, 0x28: 0xE0301E, 0x29: 0xE02823, 0x2A: 0xE62828,
+    0x2B: 0xFF376F, 0x2C: 0xFF2D6F, 0x2D: 0xFF127B, 0x2E: 0xF51E8C, 0x2F: 0xEB2DA0, 0x30: 0xE637B4,
+    0x31: 0xDE44CF, 0x32: 0xDE448D, 0x33: 0xE630B4, 0x34: 0xE619DC, 0x35: 0xE600FF, 0x36: 0xDC00FF,
+    0x37: 0xCC00FF, 0x38: 0xB432FF, 0x39: 0xB93CFF, 0x3A: 0xC542FF, 0x3B: 0xAA5AFF, 0x3C: 0xAA72FF,
+    0x3D: 0x8272FF, 0x3E: 0x6473FF,
+}
+NO_LOOP = 0xFFFFFFFF
+
+
+def hot_cue_colour(rgb: int) -> int:
+    """The palette code nearest a Mixxx hot cue colour."""
+    r, g, b = rgb >> 16, rgb >> 8 & 255, rgb & 255
+    return min(HOT_CUE_COLOURS, key=lambda c: ((HOT_CUE_COLOURS[c] >> 16) - r) ** 2
+               + ((HOT_CUE_COLOURS[c] >> 8 & 255) - g) ** 2 + ((HOT_CUE_COLOURS[c] & 255) - b) ** 2)
+
+
+def _tag(fourcc: bytes, head: bytes, body: bytes = b"") -> bytes:
+    return fourcc + struct.pack(">II", 12 + len(head), 12 + len(head) + len(body)) + head + body
+
+
+def _file(tags: list[bytes]) -> bytes:
+    body = b"".join(tags)
+    return b"PMAI" + struct.pack(">IIIIII", 0x1C, 0x1C + len(body), 1, 0x10000, 0x10000, 0) + body
+
+
+def _path(path: str) -> bytes:
+    p = (path + "\0").encode("utf-16-be")
+    return _tag(b"PPTH", struct.pack(">I", len(p)), p)
+
+
+def beats(first: float, bar_beat: int, bpm: float, duration: float) -> list[tuple[int, int, int]]:
+    """(beat in bar 1-4, BPM x 100, ms) for every beat from `first` to the end."""
+    out, t, n, step = [], first, bar_beat, 60 / bpm
+    while t < duration:
+        out.append((n, round(bpm * 100), round(t * 1000)))
+        t, n = t + step, n % 4 + 1
+    return out
+
+
+def _grid(entries) -> bytes:
+    return _tag(b"PQTZ", struct.pack(">III", 0, 0x80000, len(entries)),
+                b"".join(struct.pack(">HHI", *e) for e in entries))
+
+
+def _ms(seconds: float | None) -> int:
+    return NO_LOOP if seconds is None else round(seconds * 1000)
+
+
+def _cue_list(hot: bool, marks: list[Mark]) -> bytes:
+    """PCOB: the original cue list (3 hot cues on older players; we write all, as hot_cue numbers)."""
+    entries = []
+    for i, m in enumerate(marks):
+        first, last = 0xFFFF if i == 0 else i - 1, 0xFFFF if i == len(marks) - 1 else i + 1
+        entries.append(b"PCPT" + struct.pack(">IIIIIHHBBHII", 0x1C, 0x38, m.num + 1 if hot else 0, 0, 0x10000,
+                                             first, last, 2 if m.loop else 1, 0, 1000, _ms(m.start),
+                                             _ms(m.end) if m.loop else NO_LOOP) + bytes(16))
+    # memory_count: unknown; -1 is what rekordbox writes for an empty list
+    return _tag(b"PCOB", struct.pack(">IHHi", int(hot), 0, len(entries), -1), b"".join(entries))
+
+
+def _cue_list_2(hot: bool, marks: list[Mark]) -> bytes:
+    """PCO2 (nxs2 and later): adds names and hot cue colours."""
+    entries = []
+    for m in marks:
+        comment = (m.label + "\0").encode("utf-16-be") if m.label else b""
+        code = hot_cue_colour(m.rgb) if hot else 0
+        rgb = HOT_CUE_COLOURS[code] if hot else 0
+        body = struct.pack(">IB3sIIB7sHHI", m.num + 1 if hot else 0, 2 if m.loop else 1, b"\x00\x03\xe8",
+                           _ms(m.start), _ms(m.end) if m.loop else NO_LOOP, 0, b"\x01" + bytes(6), 0, 0,
+                           len(comment)) + comment + bytes([code, rgb >> 16, rgb >> 8 & 255, rgb & 255])
+        entries.append(b"PCP2" + struct.pack(">II", 0x10, 12 + len(body)) + body)
+    return _tag(b"PCO2", struct.pack(">IHH", int(hot), len(entries), 0), b"".join(entries))
+
+
+def files(audio_path: str, grid_beats, marks: list[Mark]) -> tuple[bytes, bytes]:
+    """(ANLZ0000.DAT, ANLZ0000.EXT) contents. audio_path is the track's path on the stick."""
+    hot = sorted((m for m in marks if m.num >= 0), key=lambda m: m.num)
+    mem = sorted((m for m in marks if m.num < 0), key=lambda m: m.start)
+    dat = _file([_path(audio_path), _tag(b"PVBR", struct.pack(">I", 0), bytes(4 * 401)), _grid(grid_beats),
+                 _cue_list(True, hot), _cue_list(False, mem)])
+    ext = _file([_path(audio_path), _cue_list(True, hot), _cue_list(False, mem),
+                 _cue_list_2(True, hot), _cue_list_2(False, mem)])
+    return dat, ext

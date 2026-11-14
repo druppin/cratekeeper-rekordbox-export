@@ -1,7 +1,7 @@
 [project]
 name = "mixxx-rekordbox-export"
 version = "0.1.0"
-description = "Export a Mixxx library to rekordbox (rekordbox.xml), as a mixxx-harness mod"
+description = "Export a Mixxx library to rekordbox (rekordbox.xml) and Pioneer DJ USB sticks, as a mixxx-harness mod"
 requires-python = ">=3.11"
 dependencies = ["mixxx-harness"]
 
