@@ -1,0 +1,19 @@
+version = 1
+revision = 5
+requires-python = ">=3.11"
+
+[[package]]
+name = "mixxx-harness"
+version = "0.1.0"
+source = { git = "https://github.com/druppin/mixxx-harness?branch=main#1f2334deae9ce9bff272d9a3e51a6f210d74609a" }
+
+[[package]]
+name = "mixxx-rekordbox-export"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "mixxx-harness" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "mixxx-harness", git = "https://github.com/druppin/mixxx-harness?branch=main" }]

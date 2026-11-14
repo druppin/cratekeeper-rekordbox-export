@@ -1,0 +1,22 @@
+[project]
+name = "mixxx-rekordbox-export"
+version = "0.1.0"
+description = "Export a Mixxx library to rekordbox (rekordbox.xml) and Pioneer DJ USB sticks, as a mixxx-harness mod"
+requires-python = ">=3.11"
+dependencies = ["mixxx-harness"]
+
+[project.scripts]
+mixxx-rekordbox-export = "mixxx_rekordbox_export.__main__:main"
+
+[project.entry-points."mixxx_harness.mods"]
+rekordbox-export = "mixxx_rekordbox_export:mod"
+
+[tool.uv.sources]
+mixxx-harness = { git = "https://github.com/druppin/mixxx-harness", branch = "main" }  # private repo
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["mixxx_rekordbox_export"]
