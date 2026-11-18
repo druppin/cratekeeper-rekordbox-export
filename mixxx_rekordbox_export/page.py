@@ -1,6 +1,7 @@
-"""The mod's dashboard tab: pick a stick and what goes on it, check it, write it. Runs the usb
-command in a separate process (`python -m mixxx_rekordbox_export ... usb STICK`), so the
-dashboard stays responsive; reads Mixxx's database only."""
+"""The mod's dashboard tab: pick what to export, then write a stick (check it first) or a
+rekordbox.xml for rekordbox on another computer. Runs the command in a separate process
+(`python -m mixxx_rekordbox_export ... usb STICK | xml OUT`), so the dashboard stays responsive;
+reads Mixxx's database only."""
 import getpass
 import sys
 from contextlib import closing
@@ -16,7 +17,8 @@ from mixxx_rekordbox_export import export
 
 _HOW = ("Writes a USB stick a CDJ/XDJ reads, no rekordbox needed. Tick playlists and crates to put "
         "only those on it; tick none for the whole library. Check first: it counts what would be "
-        "copied and writes nothing. Use a FAT32 or exFAT stick.")
+        "copied and writes nothing. Use a FAT32 or exFAT stick. Or write a rekordbox.xml: copy your music folder "
+        "and the file to the rekordbox computer, and give the folder the music sits in there.")
 
 
 def _tick_list(rows, label) -> QListWidget:
@@ -60,9 +62,10 @@ class Page(QWidget):
         try:
             with closing(db.connect(self._db_path)) as con:
                 playlists, crates = export._playlists(con), export._crates(con)
+                self._music_dirs = [r[0] for r in con.execute("SELECT directory FROM directories")]
         except Exception as e:  # locked or missing database: say so, show empty lists
             self.error.setText(f"Can't read the database: {e}")
-            playlists, crates = [], []
+            playlists, crates, self._music_dirs = [], [], []
         self.playlists = _tick_list(playlists, "Playlists")
         self.crates = _tick_list(crates, "Crates")
         lists = QHBoxLayout()
@@ -90,6 +93,27 @@ class Page(QWidget):
         buttons.addWidget(self.check_button)
         buttons.addWidget(self.write_button)
         buttons.addStretch()
+        self.xml_out = QLineEdit(self._settings.value("xml_out", str(Path.home() / "rekordbox.xml")))
+        self.xml_out.setAccessibleName("Where to write rekordbox.xml")
+        self.xml_out.textChanged.connect(lambda v: self._settings.setValue("xml_out", v))
+        browse_xml = QPushButton("Browse…")
+        browse_xml.clicked.connect(self._browse_xml)
+        self.music_there = QLineEdit(self._settings.value("music_there", ""))
+        self.music_there.setPlaceholderText("e.g. D:/Music")
+        self.music_there.setAccessibleName("Folder your music folder sits in on the rekordbox computer")
+        self.music_there.textChanged.connect(lambda v: self._settings.setValue("music_there", v))
+        self.map_hint = QLabel()
+        self.music_there.textChanged.connect(self._show_maps)
+        self._show_maps()
+        self.xml_button = QPushButton("Write rekordbox.xml")
+        self.xml_button.clicked.connect(self.run_xml)
+        xml_row = QHBoxLayout()
+        xml_row.addWidget(QLabel("rekordbox.xml:"))
+        xml_row.addWidget(self.xml_out, 1)
+        xml_row.addWidget(browse_xml)
+        xml_row.addWidget(QLabel("Music sits in, there:"))
+        xml_row.addWidget(self.music_there)
+        xml_row.addWidget(self.xml_button)
         self.progress = QProgressBar(visible=False, format="%v of %m steps (%p%)")
         self.progress.setAccessibleName("Export progress")
         self.output = QPlainTextEdit(readOnly=True)
@@ -102,6 +126,8 @@ class Page(QWidget):
         layout.addWidget(self.error)
         layout.addLayout(lists, 1)
         layout.addLayout(buttons)
+        layout.addLayout(xml_row)
+        layout.addWidget(self.map_hint)
         layout.addWidget(self.progress)
         layout.addWidget(self.output, 1)
 
@@ -110,14 +136,45 @@ class Page(QWidget):
         if d:
             self.stick.setText(d)
 
-    def args(self, dry_run: bool) -> list[str]:
-        """The command line for the current choices (the filters go before the subcommand)."""
+    def _browse_xml(self):
+        f, _ = QFileDialog.getSaveFileName(self, "Write rekordbox.xml", self.xml_out.text(), "rekordbox xml (*.xml)")
+        if f:
+            self.xml_out.setText(f)
+
+    def maps(self) -> list[str]:
+        """--map FROM=TO for each Mixxx music folder: the same folder name, inside the one given."""
+        there = self.music_there.text().strip().replace("\\", "/").rstrip("/")
+        return [f"{d}={there}/{Path(d).name}" for d in self._music_dirs] if there else []
+
+    def _show_maps(self):
+        m = self.maps()
+        self.map_hint.setText("Paths in the xml: " + "; ".join(x.replace("=", " → ") for x in m) if m else
+                              "Paths in the xml: as on this computer (set where the music sits on the rekordbox computer)")
+
+    def _common_args(self) -> list[str]:
+        """The filters and options, which go before the subcommand."""
         a = ["-m", "mixxx_rekordbox_export", "--db", self._db_path, "--key-notation", self.key_notation.currentData()]
         for name in _ticked(self.playlists):
             a += ["--playlist", name]
         for name in _ticked(self.crates):
             a += ["--crate", name]
-        return a + ["usb", self.stick.text().strip(), "--progress"] + (["--dry-run"] if dry_run else [])
+        return a
+
+    def args(self, dry_run: bool) -> list[str]:
+        """The usb command line for the current choices."""
+        return self._common_args() + ["usb", self.stick.text().strip(), "--progress"] + (["--dry-run"] if dry_run else [])
+
+    def xml_args(self) -> list[str]:
+        a = self._common_args() + ["xml", self.xml_out.text().strip()]
+        for m in self.maps():
+            a += ["--map", m]
+        return a
+
+    def run_xml(self):
+        if not self.xml_out.text().strip():
+            self.output.setPlainText("Say where to write rekordbox.xml.")
+            return
+        self._start(self.xml_args(), progress=False)
 
     def run(self, dry_run: bool):
         stick = self.stick.text().strip()
@@ -128,18 +185,21 @@ class Page(QWidget):
                 self, "Write stick", f"Write to {stick}?\n\nThis replaces any rekordbox library already on the "
                 "stick (PIONEER/rekordbox) and copies audio into Contents/.") != QMessageBox.StandardButton.Yes:
             return
+        self._start(self.args(dry_run), progress=not dry_run)
+
+    def _start(self, args: list[str], progress: bool):
         self.output.clear()
         self._partial = ""
-        self.progress.setVisible(not dry_run)
+        self.progress.setVisible(progress)
         self.progress.setRange(0, 0)  # busy until the first step: reading the library, checking space
         self._proc = QProcess(self)
         self._proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._proc.readyReadStandardOutput.connect(
             lambda: self.show_output(bytes(self._proc.readAllStandardOutput()).decode(errors="replace")))
         self._proc.finished.connect(self._done)
-        for b in (self.check_button, self.write_button):
+        for b in (self.check_button, self.write_button, self.xml_button):
             b.setEnabled(False)
-        self._proc.start(sys.executable, ["-u", *self.args(dry_run)])
+        self._proc.start(sys.executable, ["-u", *args])
 
     def show_output(self, text: str):
         """Output arrives in chunks: 'progress N/TOTAL' lines move the bar, the rest go to the log."""
@@ -154,7 +214,7 @@ class Page(QWidget):
 
     def _done(self, code, _status):
         self.show_output("\n")  # flush a last line with no newline
-        for b in (self.check_button, self.write_button):
+        for b in (self.check_button, self.write_button, self.xml_button):
             b.setEnabled(True)
         if self.progress.maximum() == 0:  # never got a step: stop the busy animation
             self.progress.setRange(0, 1)
