@@ -5,6 +5,8 @@ Reads through a mixxx-harness connection only; never writes the Mixxx database.
 Mapping knowledge (cue units, MP3 grid offsets, colours, ratings) is ported from
 mixxx-utils' mixxx_to_rekordbox.py, which was checked against rekordbox and CDJs.
 """
+import bisect
+import collections
 import datetime
 import logging
 import xml.etree.ElementTree as ET
@@ -77,7 +79,7 @@ def beat_frames(beats: bytes, version: str) -> list[int]:
 def grid(frames: list[int], bpm: float, samplerate: int, offset_s: float, duration: float) -> list[tuple[float, int, float]]:
     """Every beat inside the track as (seconds, beat in the bar 1-4, local BPM); at least the first one.
     One frame: a constant grid at `bpm`. Several (a BeatMap): Mixxx's own beats, each with the tempo to
-    the next. The first beat is the downbeat (Mixxx stores none)."""
+    the next. The first beat is taken as the downbeat (Mixxx stores none); align_bars() moves it."""
     if len(frames) == 1:
         step, first = 60 / bpm, frames[0] / samplerate + offset_s
         count = max(1, int((duration - first) / step) + 2)
@@ -88,6 +90,24 @@ def grid(frames: list[int], bpm: float, samplerate: int, offset_s: float, durati
         beats = list(zip(secs, tempos + tempos[-1:]))
     out = [(sec, i % 4 + 1, t) for i, (sec, t) in enumerate(beats) if sec >= 0]
     return [b for b in out if b[0] < duration] or out[:1]
+
+
+def align_bars(beats: list[tuple[float, int, float]], marks) -> list[tuple[float, int, float]]:
+    """Renumber the bar so your cues fall on beat 1: Mixxx stores no downbeat, and cues almost always sit
+    on one. Hot cues vote (cue A breaks a tie); with none on the grid, memory cues. Only cues within a
+    quarter beat of a grid line count; with none, the grid is left as it is."""
+    secs = [b[0] for b in beats]
+    for group in ([m for m in sorted(marks, key=lambda m: m.num) if m.num >= 0], [m for m in marks if m.num < 0]):
+        votes = collections.Counter()
+        for m in group:
+            i = bisect.bisect_left(secs, m.start)
+            i = min((k for k in (i - 1, i) if 0 <= k < len(secs)), key=lambda k: abs(secs[k] - m.start), default=None)
+            if i is not None and abs(secs[i] - m.start) <= 15 / beats[i][2]:  # a quarter beat
+                votes[beats[i][1]] += 1
+        if votes:
+            shift = votes.most_common(1)[0][0] - 1  # ties: the first cue counted, i.e. the lowest hot cue
+            return [(s, (n - 1 - shift) % 4 + 1, bpm) for s, n, bpm in beats]
+    return beats
 
 
 # --- the export ------------------------------------------------------------------------------
@@ -212,6 +232,7 @@ def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
         frames = beat_frames(r["beats"], r["beats_version"]) if r["bpm"] else []
         t["beats"] = grid(frames, r["bpm"], r["samplerate"], offset_s, r["duration"] or 0) if frames else []
         t["marks"] = _marks(cues.get(r["id"], []), r["samplerate"], offset_s)
+        t["beats"] = align_bars(t["beats"], t["marks"])
         # Mixxx's intro (start + length) and outro markers, in seconds, for phrase analysis
         sec = lambda pos: pos / (ENGINE_CHANNELS * r["samplerate"]) + offset_s
         t["intro_end"] = next((sec(c["position"] + c["length"]) for c in cues.get(r["id"], [])

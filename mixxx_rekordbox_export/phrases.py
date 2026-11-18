@@ -1,8 +1,8 @@
 """Phrase analysis (the ANLZ PSSI tag: what CDJ-3000s and rekordbox show as Intro / Up / Down /
 Chorus / Outro, and use for lighting).
 
-Mixxx has no phrase analysis, so this is ours: the grid cut into 16-beat blocks from the first beat
-(Mixxx's grid starts on a downbeat), each labelled by its energy and bass from the colour waveform,
+Mixxx has no phrase analysis, so this is ours: the grid cut into 16-beat blocks from its first
+downbeat (beat 1 of a bar, as export.align_bars() set it from your cues), each labelled by its energy and bass from the colour waveform,
 with Mixxx's intro and outro markers deciding Intro and Outro when you've set them. Always
 rekordbox's "high" mood (the EDM labels). A heuristic: it gets drops and breakdowns, not verses.
 
@@ -27,10 +27,11 @@ def label(beats: list[tuple[float, int, float]], levels: list[tuple[int, int]],
           intro_end: float | None = None, outro_start: float | None = None) -> tuple[list[tuple[int, int]], int]:
     """([(first beat, kind)], end beat), beats numbered from 1 as in the beat grid. Empty for tracks
     shorter than two blocks."""
-    blocks = (len(beats) - 1) // BLOCK  # whole blocks only; a block ends on the next block's first beat
+    first = next((k for k, b in enumerate(beats) if b[1] == 1), 0)  # beats before the first downbeat: no phrase
+    blocks = (len(beats) - 1 - first) // BLOCK  # whole blocks only; a block ends on the next block's first beat
     if blocks < 2 or not levels:
         return [], 0
-    starts = [beats[b * BLOCK][0] for b in range(blocks + 1)]
+    starts = [beats[first + b * BLOCK][0] for b in range(blocks + 1)]
 
     def level(a: float, b: float) -> float:
         part = levels[int(a * 150):max(int(b * 150), int(a * 150) + 1)]
@@ -52,8 +53,8 @@ def label(beats: list[tuple[float, int, float]], levels: list[tuple[int, int]],
     out = []
     for b, k in enumerate(kinds):
         if not out or out[-1][1] != k:
-            out.append((b * BLOCK + 1, k))
-    return out, blocks * BLOCK + 1
+            out.append((first + b * BLOCK + 1, k))
+    return out, first + blocks * BLOCK + 1
 
 
 def mask(body: bytes, entries: int) -> bytes:

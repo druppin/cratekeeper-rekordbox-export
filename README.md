@@ -52,7 +52,7 @@ Where the format details come from, beyond those docs:
 
 **Not in the stick:** the CDJ-3000's 3-band waveforms (.2EX; it shows the colour waveform instead)
 and FLAC seek indexes (PVB2; FLAC seeking worked without them on an XDJ-XZ,
-per sustain#290). Mixxx stores no downbeat, so bar 1 is the first beat of the grid.
+per sustain#290). Mixxx stores no downbeat, so bar 1 is taken from your cues: the beat in the bar most of them sit on (cue A breaks a tie); tracks without cues on the grid start the bar on the grid's first beat.
 
 Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harness, never the real one).
 

@@ -120,6 +120,23 @@ class Xml(unittest.TestCase):
 
 
 
+class AlignBarsTest(unittest.TestCase):
+    BEATS = [(i * 0.5, i % 4 + 1, 120.0) for i in range(32)]  # 120 BPM: a beat every 0.5 s
+
+    def cue(self, num, sec):
+        return export.Mark(num, False, sec, None, "", 0)
+
+    def test_cues_on_beat_3_become_beat_1(self):
+        out = export.align_bars(self.BEATS, [self.cue(0, 1.0), self.cue(1, 9.0)])  # beats 2 and 18: both "3"
+        self.assertEqual([n for _, n, _ in out[:6]], [3, 4, 1, 2, 3, 4])
+        self.assertEqual([s for s, _, _ in out], [s for s, _, _ in self.BEATS])  # times untouched
+
+    def test_cue_a_breaks_a_tie_and_off_grid_cues_dont_vote(self):
+        out = export.align_bars(self.BEATS, [self.cue(1, 1.0), self.cue(0, 1.5), self.cue(2, 2.75)])
+        self.assertEqual(out[3][1], 1)  # A (1.5 s, beat index 3) wins over B; C is half a beat off
+        self.assertEqual(export.align_bars(self.BEATS, [self.cue(-1, 0.5)])[1][1], 1)  # memory cue alone
+        self.assertEqual(export.align_bars(self.BEATS, []), self.BEATS)
+
 class KeyNotationTest(unittest.TestCase):
     def test_all_24_keys(self):
         # Mixxx's key_id order, against the published Camelot and Open Key wheels

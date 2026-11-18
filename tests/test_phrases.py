@@ -25,6 +25,12 @@ class Label(unittest.TestCase):
         found, _ = ph.label(BEATS, lv, intro_end=16.0, outro_start=48.0)  # 2 blocks of intro, outro from block 6
         self.assertEqual(found, [(1, ph.INTRO), (33, ph.CHORUS), (97, ph.OUTRO)])
 
+    def test_blocks_start_on_the_first_downbeat(self):
+        beats = [(i * 0.5, (i + 2) % 4 + 1, 120.0) for i in range(16 * 8 + 1)]  # beat 0 is a "3": downbeat at index 2
+        found, end = ph.label(beats, [(25, 7)] * 1200 * 9, intro_end=None, outro_start=None)
+        self.assertEqual(found[0][0], 3)  # beat numbers count from 1: the third beat
+        self.assertEqual(end, 3 + 7 * 16)  # 7 whole blocks fit after it
+
     def test_too_short(self):
         self.assertEqual(ph.label(BEATS[:20], levels((5, 1))), ([], 0))
 
