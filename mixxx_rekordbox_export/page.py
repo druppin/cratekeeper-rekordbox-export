@@ -172,14 +172,15 @@ class Page(QWidget):
         return self._common_args() + ["usb", self.stick.text().strip(), "--progress"] + (["--dry-run"] if dry_run else [])
 
     def xml_args(self) -> list[str]:
-        a = self._common_args() + ["xml", self.xml_out.text().strip()]
+        a = self._common_args() + ["xml", str(Path(self.xml_out.text().strip()).expanduser())]
         for m in self.maps():
             a += ["--map", m]
         return a
 
     def run_xml(self):
-        if not self.xml_out.text().strip():
-            self.output.setPlainText("Say where to write rekordbox.xml.")
+        out = self.xml_out.text().strip()
+        if not Path(out).expanduser().is_absolute():  # a relative path lands wherever the dashboard was started
+            self.output.setPlainText(f"Give rekordbox.xml's full path, starting with / or ~ (not {out!r}).")
             return
         self._start(self.xml_args(), progress=False)
 

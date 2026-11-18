@@ -58,6 +58,10 @@ class PageTest(unittest.TestCase):
             self.assertEqual(page.maps(), ["/a/Music=D:/Music/Music", "/b/Extra=D:/Music/Extra"])
             page._music_dirs = [str(d)]
             self.assertIn("→ D:/Music", page.map_hint.text())
+            page.xml_out.setText("home/x/rekordbox.xml")  # no leading /: refused, nothing run
+            page.run_xml()
+            self.assertIn("full path", page.output.toPlainText())
+            self.assertIsNone(page._proc)
             page.xml_out.setText(str(d / "rekordbox.xml"))
             self.assertEqual(main(page.xml_args()[2:]), 0)
             self.assertTrue((d / "rekordbox.xml").is_file())
