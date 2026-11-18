@@ -24,7 +24,8 @@ uv run python -m mixxx_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Musi
   rewrites `<state_dir>/rekordbox.xml`. Its dashboard tab (`python -m mixxx_harness dashboard`) writes a
   stick: pick its folder, tick playlists/crates (none = everything), Check (dry run), then Write stick.
 
-Both outputs share one mapping (`export.collect`): Mixxx's cue positions and beatgrid, shifted by the
+Keys: `--key-notation camelot|openkey|classic` rewrites them from Mixxx's key number (default `mixxx`: the
+text as Mixxx stored it). Both outputs share one mapping (`export.collect`): Mixxx's cue positions and beatgrid, shifted by the
 MP3/M4A decoder offsets from mixxx-utils' calibration (`--mp3-decoder`, default MAD).
 
 ## How the stick format was built

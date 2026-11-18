@@ -19,6 +19,11 @@ class PageTest(unittest.TestCase):
         except ImportError:
             self.skipTest("needs PySide6 (run from cratesync: uv run --group gui)")
         app = QApplication.instance() or QApplication([])
+        from PySide6.QtCore import QSettings
+        settings_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(settings_dir.cleanup)
+        for fmt in (QSettings.Format.NativeFormat, QSettings.Format.IniFormat):  # not the real one
+            QSettings.setPath(fmt, QSettings.Scope.UserScope, settings_dir.name)
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             make_db(d / "m.sqlite", [(str(d / "a.mp3"), 0)], str(d))
@@ -41,6 +46,11 @@ class PageTest(unittest.TestCase):
             page.show_output("0\n")
             self.assertEqual((page.progress.value(), page.progress.maximum()), (3, 10))
             self.assertEqual(page.output.toPlainText(), "INFO reading")
+            page.key_notation.setCurrentIndex(page.key_notation.findData("camelot"))
+            again = Page(d / "m.sqlite")  # a new dashboard remembers it
+            self.assertEqual(again.key_notation.currentData(), "camelot")
+            self.assertIn("camelot", again.args(dry_run=True))
+            again.deleteLater()
             page.deleteLater()
 
 

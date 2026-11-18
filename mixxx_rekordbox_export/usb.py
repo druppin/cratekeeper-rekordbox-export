@@ -218,12 +218,13 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 
 def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "MAD", dry_run: bool = False,
-          workers: int | None = None, progress=None) -> dict:
+          workers: int | None = None, progress=None, key_notation: str = "mixxx") -> dict:
     """progress(done, total), if given, is called after each step: copying each track, then analysing it."""
     stick = Path(stick)
     if not stick.is_dir():
         raise FileNotFoundError(f"{stick}: not a folder (is the stick mounted?)")
-    tracks, skipped = export.collect(con, crates=crates, playlists=playlists, mp3_decoder=mp3_decoder)
+    tracks, skipped = export.collect(con, crates=crates, playlists=playlists, mp3_decoder=mp3_decoder,
+                                     key_notation=key_notation)
     missing = [t for t in tracks if not os.path.isfile(t["source"])]
     for t in missing:
         log.warning("skipped, file missing: %s", t["source"])

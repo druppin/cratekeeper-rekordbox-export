@@ -6,8 +6,8 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtCore import QProcess, QSettings, Qt
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from mixxx_harness import db
@@ -71,11 +71,22 @@ class Page(QWidget):
             col.addWidget(QLabel(title))
             col.addWidget(w)
             lists.addLayout(col)
+        self.key_notation = QComboBox()
+        self.key_notation.setAccessibleName("Key notation")
+        for value, text in (("mixxx", "As in Mixxx"), ("camelot", "Camelot (8A)"), ("openkey", "Open Key (1m)"),
+                            ("classic", "Classic (Am)")):
+            self.key_notation.addItem(text, value)
+        self._settings = QSettings("mixxx-harness", "rekordbox-export")  # ~/.config/mixxx-harness/rekordbox-export.conf
+        self.key_notation.setCurrentIndex(max(0, self.key_notation.findData(self._settings.value("key_notation", "mixxx"))))
+        self.key_notation.currentIndexChanged.connect(
+            lambda: self._settings.setValue("key_notation", self.key_notation.currentData()))
         self.check_button = QPushButton("Check (dry run)")
         self.check_button.clicked.connect(lambda: self.run(dry_run=True))
         self.write_button = QPushButton("Write stick")
         self.write_button.clicked.connect(lambda: self.run(dry_run=False))
         buttons = QHBoxLayout()
+        buttons.addWidget(QLabel("Keys:"))
+        buttons.addWidget(self.key_notation)
         buttons.addWidget(self.check_button)
         buttons.addWidget(self.write_button)
         buttons.addStretch()
@@ -101,7 +112,7 @@ class Page(QWidget):
 
     def args(self, dry_run: bool) -> list[str]:
         """The command line for the current choices (the filters go before the subcommand)."""
-        a = ["-m", "mixxx_rekordbox_export", "--db", self._db_path]
+        a = ["-m", "mixxx_rekordbox_export", "--db", self._db_path, "--key-notation", self.key_notation.currentData()]
         for name in _ticked(self.playlists):
             a += ["--playlist", name]
         for name in _ticked(self.crates):

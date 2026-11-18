@@ -111,5 +111,18 @@ class Xml(unittest.TestCase):
         self.assertEqual(self.db.read_bytes(), before)
 
 
+
+class KeyNotationTest(unittest.TestCase):
+    def test_all_24_keys(self):
+        # Mixxx's key_id order, against the published Camelot and Open Key wheels
+        classic = "C Db D Eb E F F# G Ab A Bb B Cm C#m Dm Ebm Em Fm F#m Gm G#m Am Bbm Bm".split()
+        camelot = "8B 3B 10B 5B 12B 7B 2B 9B 4B 11B 6B 1B 5A 12A 7A 2A 9A 4A 11A 6A 1A 8A 3A 10A".split()
+        openkey = "1d 8d 3d 10d 5d 12d 7d 2d 9d 4d 11d 6d 10m 5m 12m 7m 2m 9m 4m 11m 6m 1m 8m 3m".split()
+        for i in range(24):
+            for notation, want in (("classic", classic), ("camelot", camelot), ("openkey", openkey)):
+                self.assertEqual(export.key_name(i + 1, "x", notation), want[i], (i + 1, notation))
+        self.assertEqual(export.key_name(22, "8A", "mixxx"), "8A")  # as stored
+        self.assertEqual(export.key_name(0, "", "camelot"), "")  # no key: left alone
+
 if __name__ == "__main__":
     unittest.main()

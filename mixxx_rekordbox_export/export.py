@@ -166,7 +166,24 @@ def _marks(cues, samplerate: int, offset_s: float) -> list[Mark]:
     return out
 
 
-def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tuple[list[dict], int]:
+KEY_NOTATIONS = ("mixxx", "camelot", "openkey", "classic")
+_CLASSIC = "C Db D Eb E F F# G Ab A Bb B Cm C#m Dm Ebm Em Fm F#m Gm G#m Am Bbm Bm".split()
+
+
+def key_name(key_id, stored: str | None, notation: str = "mixxx") -> str | None:
+    """A track's key in the chosen notation, from Mixxx's key_id (1-12 C..B major, 13-24 C..B minor);
+    "mixxx" (or no key_id) keeps the text Mixxx stored, in whatever notation it was set to then."""
+    if notation == "mixxx" or not key_id or not 1 <= key_id <= 24:
+        return stored
+    minor, pitch = divmod(key_id - 1, 12)
+    camelot = (7 * (pitch + 3 * minor) + 7) % 12 + 1  # circle of fifths; a minor key sits on its relative major
+    letter = "AB"[not minor]
+    return {"camelot": f"{camelot}{letter}", "openkey": f"{(camelot + 4) % 12 + 1}{'md'[not minor]}",
+            "classic": _CLASSIC[key_id - 1]}[notation]
+
+
+def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
+            key_notation: str = "mixxx") -> tuple[list[dict], int]:
     """The tracks to export as dicts: the library row's columns, plus `path` (as rekordbox should see
     it), `source` (the file here), `offset_s` (Mixxx's timeline -> rekordbox's), `beats` (grid()) and
     `marks`, `intro_end` and `outro_start` (s or None). Also how many were skipped."""
@@ -189,6 +206,7 @@ def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> 
             skipped += 1
             continue
         t = dict(r)
+        t["key"] = key_name(r["key_id"], r["key"], key_notation)
         offset_s = t["offset_s"] = mp3.offset_ms(r["source"], mp3_decoder) / 1000
         t["path"] = path
         frames = beat_frames(r["beats"], r["beats_version"]) if r["bpm"] else []
@@ -214,9 +232,10 @@ def lists(con, exported: set[int], crates=(), playlists=()) -> list[tuple[str, l
     return out
 
 
-def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD") -> tuple[ET.ElementTree, dict]:
+def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
+          key_notation: str = "mixxx") -> tuple[ET.ElementTree, dict]:
     """The rekordbox.xml tree and counts {'tracks', 'skipped', 'playlists'}."""
-    tracks, skipped = collect(con, maps, crates, playlists, mp3_decoder)
+    tracks, skipped = collect(con, maps, crates, playlists, mp3_decoder, key_notation)
     collection = _el("COLLECTION", Entries=len(tracks))
     for r in tracks:
         track = _el("TRACK", TrackID=r["id"], Name=r["title"], Artist=r["artist"], Composer=r["composer"],
