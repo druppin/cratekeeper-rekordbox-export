@@ -50,6 +50,11 @@ class PageTest(unittest.TestCase):
             again = Page(d / "m.sqlite")  # a new dashboard remembers it
             self.assertEqual(again.key_notation.currentData(), "camelot")
             self.assertEqual(again.playlists.item(0).checkState(), Qt.CheckState.Checked)  # and the ticks
+            self.assertEqual(again.selection.text(), "Exporting only: 1 playlist, 0 crates")
+            again.untick_all()
+            self.assertEqual(again.selection.text(), "Exporting: the whole library")
+            self.assertNotIn("--playlist", again.args(dry_run=True))
+            page.playlists.item(0).setCheckState(Qt.CheckState.Checked)  # the rest of the test expects it
             self.assertIn("camelot", again.args(dry_run=True))
             again.deleteLater()
             page.music_there.setText("D:\\Music\\")  # Windows style, as typed

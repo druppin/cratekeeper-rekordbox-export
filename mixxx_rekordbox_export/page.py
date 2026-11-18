@@ -69,8 +69,16 @@ class Page(QWidget):
         self._settings = QSettings("mixxx-harness", "rekordbox-export")  # ~/.config/mixxx-harness/rekordbox-export.conf
         self.playlists = _tick_list(playlists, "Playlists", self._settings.value("playlists", [], type=list))
         self.crates = _tick_list(crates, "Crates", self._settings.value("crates", [], type=list))
+        self.selection = QLabel()
         for key, w in (("playlists", self.playlists), ("crates", self.crates)):
             w.itemChanged.connect(lambda _item, key=key, w=w: self._settings.setValue(key, _ticked(w)))
+            w.itemChanged.connect(self._show_selection)
+        self._show_selection()
+        untick = QPushButton("Untick all (whole library)")
+        untick.clicked.connect(self.untick_all)
+        selection_row = QHBoxLayout()
+        selection_row.addWidget(self.selection, 1)
+        selection_row.addWidget(untick)
         lists = QHBoxLayout()
         for title, w in (("Playlists:", self.playlists), ("Crates:", self.crates)):
             col = QVBoxLayout()
@@ -127,11 +135,22 @@ class Page(QWidget):
         layout.addLayout(stick_row)
         layout.addWidget(self.error)
         layout.addLayout(lists, 1)
+        layout.addLayout(selection_row)
         layout.addLayout(buttons)
         layout.addLayout(xml_row)
         layout.addWidget(self.map_hint)
         layout.addWidget(self.progress)
         layout.addWidget(self.output, 1)
+
+    def _show_selection(self):
+        p, c = len(_ticked(self.playlists)), len(_ticked(self.crates))
+        self.selection.setText("Exporting: the whole library" if not p + c else
+                               f"Exporting only: {p} playlist{'s' * (p != 1)}, {c} crate{'s' * (c != 1)}")
+
+    def untick_all(self):
+        for w in (self.playlists, self.crates):
+            for i in range(w.count()):
+                w.item(i).setCheckState(Qt.CheckState.Unchecked)
 
     def _browse(self):
         d = QFileDialog.getExistingDirectory(self, "The USB stick", self.stick.text() or str(Path.home()))
