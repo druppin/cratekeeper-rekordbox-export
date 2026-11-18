@@ -49,6 +49,7 @@ class PageTest(unittest.TestCase):
             page.key_notation.setCurrentIndex(page.key_notation.findData("camelot"))
             again = Page(d / "m.sqlite")  # a new dashboard remembers it
             self.assertEqual(again.key_notation.currentData(), "camelot")
+            self.assertEqual(again.playlists.item(0).checkState(), Qt.CheckState.Checked)  # and the ticks
             self.assertIn("camelot", again.args(dry_run=True))
             again.deleteLater()
             page.music_there.setText("D:\\Music\\")  # Windows style, as typed

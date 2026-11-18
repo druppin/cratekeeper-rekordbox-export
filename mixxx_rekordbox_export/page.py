@@ -21,14 +21,14 @@ _HOW = ("Writes a USB stick a CDJ/XDJ reads, no rekordbox needed. Tick playlists
         "and the file to the rekordbox computer, and give the folder the music sits in there.")
 
 
-def _tick_list(rows, label) -> QListWidget:
+def _tick_list(rows, label, ticked) -> QListWidget:
     w = QListWidget()
     w.setAccessibleName(label)
     for name, tids in rows:
         item = QListWidgetItem(f"{name} ({len(tids)})", w)
         item.setData(Qt.ItemDataRole.UserRole, name)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-        item.setCheckState(Qt.CheckState.Unchecked)
+        item.setCheckState(Qt.CheckState.Checked if name in ticked else Qt.CheckState.Unchecked)
     return w
 
 
@@ -66,8 +66,11 @@ class Page(QWidget):
         except Exception as e:  # locked or missing database: say so, show empty lists
             self.error.setText(f"Can't read the database: {e}")
             playlists, crates, self._music_dirs = [], [], []
-        self.playlists = _tick_list(playlists, "Playlists")
-        self.crates = _tick_list(crates, "Crates")
+        self._settings = QSettings("mixxx-harness", "rekordbox-export")  # ~/.config/mixxx-harness/rekordbox-export.conf
+        self.playlists = _tick_list(playlists, "Playlists", self._settings.value("playlists", [], type=list))
+        self.crates = _tick_list(crates, "Crates", self._settings.value("crates", [], type=list))
+        for key, w in (("playlists", self.playlists), ("crates", self.crates)):
+            w.itemChanged.connect(lambda _item, key=key, w=w: self._settings.setValue(key, _ticked(w)))
         lists = QHBoxLayout()
         for title, w in (("Playlists:", self.playlists), ("Crates:", self.crates)):
             col = QVBoxLayout()
@@ -79,7 +82,6 @@ class Page(QWidget):
         for value, text in (("mixxx", "As in Mixxx"), ("camelot", "Camelot (8A)"), ("openkey", "Open Key (1m)"),
                             ("classic", "Classic (Am)")):
             self.key_notation.addItem(text, value)
-        self._settings = QSettings("mixxx-harness", "rekordbox-export")  # ~/.config/mixxx-harness/rekordbox-export.conf
         self.key_notation.setCurrentIndex(max(0, self.key_notation.findData(self._settings.value("key_notation", "mixxx"))))
         self.key_notation.currentIndexChanged.connect(
             lambda: self._settings.setValue("key_notation", self.key_notation.currentData()))
