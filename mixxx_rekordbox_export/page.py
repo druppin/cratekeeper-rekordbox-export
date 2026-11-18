@@ -17,8 +17,8 @@ from mixxx_rekordbox_export import export
 
 _HOW = ("Writes a USB stick a CDJ/XDJ reads, no rekordbox needed. Tick playlists and crates to put "
         "only those on it; tick none for the whole library. Check first: it counts what would be "
-        "copied and writes nothing. Use a FAT32 or exFAT stick. Or write a rekordbox.xml: copy your music folder "
-        "and the file to the rekordbox computer, and give the folder the music sits in there.")
+        "copied and writes nothing. Use a FAT32 or exFAT stick. Or write a rekordbox.xml: give where your music "
+        "folder is on the rekordbox computer (with several Mixxx music folders: the folder holding them).")
 
 
 def _tick_list(rows, label, ticked) -> QListWidget:
@@ -102,7 +102,7 @@ class Page(QWidget):
         browse_xml.clicked.connect(self._browse_xml)
         self.music_there = QLineEdit(self._settings.value("music_there", ""))
         self.music_there.setPlaceholderText("e.g. D:/Music")
-        self.music_there.setAccessibleName("Folder your music folder sits in on the rekordbox computer")
+        self.music_there.setAccessibleName("Your music folder on the rekordbox computer")
         self.music_there.textChanged.connect(lambda v: self._settings.setValue("music_there", v))
         self.map_hint = QLabel()
         self.music_there.textChanged.connect(self._show_maps)
@@ -113,7 +113,7 @@ class Page(QWidget):
         xml_row.addWidget(QLabel("rekordbox.xml:"))
         xml_row.addWidget(self.xml_out, 1)
         xml_row.addWidget(browse_xml)
-        xml_row.addWidget(QLabel("Music sits in, there:"))
+        xml_row.addWidget(QLabel("Music folder there:"))
         xml_row.addWidget(self.music_there)
         xml_row.addWidget(self.xml_button)
         self.progress = QProgressBar(visible=False, format="%v of %m steps (%p%)")
@@ -144,9 +144,14 @@ class Page(QWidget):
             self.xml_out.setText(f)
 
     def maps(self) -> list[str]:
-        """--map FROM=TO for each Mixxx music folder: the same folder name, inside the one given."""
+        """--map FROM=TO: Mixxx's music folder is the one given; with several, each is a same-named
+        folder inside it."""
         there = self.music_there.text().strip().replace("\\", "/").rstrip("/")
-        return [f"{d}={there}/{Path(d).name}" for d in self._music_dirs] if there else []
+        if not there:
+            return []
+        if len(self._music_dirs) == 1:
+            return [f"{self._music_dirs[0]}={there}"]
+        return [f"{d}={there}/{Path(d).name}" for d in self._music_dirs]
 
     def _show_maps(self):
         m = self.maps()

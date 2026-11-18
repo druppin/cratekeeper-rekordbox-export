@@ -53,8 +53,11 @@ class PageTest(unittest.TestCase):
             self.assertIn("camelot", again.args(dry_run=True))
             again.deleteLater()
             page.music_there.setText("D:\\Music\\")  # Windows style, as typed
-            self.assertEqual(page.maps(), [f"{d}=D:/Music/{d.name}"])  # make_db's one music folder
-            self.assertIn("D:/Music/", page.map_hint.text())
+            self.assertEqual(page.maps(), [f"{d}=D:/Music"])  # make_db's one music folder: it is D:/Music
+            page._music_dirs = ["/a/Music", "/b/Extra"]
+            self.assertEqual(page.maps(), ["/a/Music=D:/Music/Music", "/b/Extra=D:/Music/Extra"])
+            page._music_dirs = [str(d)]
+            self.assertIn("→ D:/Music", page.map_hint.text())
             page.xml_out.setText(str(d / "rekordbox.xml"))
             self.assertEqual(main(page.xml_args()[2:]), 0)
             self.assertTrue((d / "rekordbox.xml").is_file())
