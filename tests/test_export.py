@@ -73,6 +73,14 @@ class Xml(unittest.TestCase):
         with closing(db.connect(self.db)) as con:
             return export.build(con, **kw)
 
+    def test_crates_mods_write_are_left_out(self):
+        from unittest import mock
+        from mixxx_harness.mods import Owns
+        suggester = mock.Mock(owns=Owns(crates=frozenset({"House"})))
+        with mock.patch("mixxx_harness.mods.load", return_value=([suggester], [])):
+            _, counts = self.build()
+        self.assertEqual(counts["playlists"], 1)  # 'Set' only; the mod's crate 'House' left out
+
     def test_collection(self):
         tree, counts = self.build()
         self.assertEqual(counts, {"tracks": 2, "skipped": 1, "playlists": 2})  # ogg skipped; Auto DJ left out

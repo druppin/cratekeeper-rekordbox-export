@@ -286,8 +286,21 @@ def _playlists(con) -> list[tuple[str, list[int]]]:
         "SELECT track_id FROM PlaylistTracks WHERE playlist_id = ? ORDER BY position", (p["id"],))]) for p in pls]
 
 
+def mod_crates() -> set[str]:
+    """Crates installed harness mods write themselves (suggest-next's suggestions, cue-guess's review
+    crate): working lists that change as you play, left out of exports."""
+    try:
+        from mixxx_harness import mods
+        return set().union(*(m.owns.crates for m in mods.load()[0]))
+    except Exception as e:  # a broken mod mustn't stop the export
+        log.warning("couldn't list the mods' crates (%s); exporting them all", e)
+        return set()
+
+
 def _crates(con) -> list[tuple[str, list[int]]]:
-    crates = con.execute("SELECT id, name FROM crates WHERE show = 1 ORDER BY name COLLATE NOCASE").fetchall()
+    skip = mod_crates()
+    crates = [c for c in con.execute("SELECT id, name FROM crates WHERE show = 1 ORDER BY name COLLATE NOCASE")
+              if c["name"] not in skip]
     return [(c["name"], [r[0] for r in con.execute(
         "SELECT track_id FROM crate_tracks WHERE crate_id = ? ORDER BY track_id", (c["id"],))]) for c in crates]
 
