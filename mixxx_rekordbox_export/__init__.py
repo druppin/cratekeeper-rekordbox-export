@@ -19,5 +19,10 @@ class RekordboxExport:
         counts = export.write(ctx.con, out)
         ctx.done.append(f"wrote {out}: {counts['tracks']} tracks, {counts['playlists']} playlists")
 
+    def page(self):
+        from mixxx_harness.host import load_config
+        from mixxx_rekordbox_export.page import Page  # PySide6 only when the dashboard opens
+        return Page(load_config().mixxx_db)
+
 
 mod = RekordboxExport()

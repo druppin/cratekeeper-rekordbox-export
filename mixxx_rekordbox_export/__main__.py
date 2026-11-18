@@ -26,13 +26,15 @@ def main(argv=None) -> int:
     u.add_argument("stick", help="the stick's mount point")
     u.add_argument("--dry-run", action="store_true", help="count what would be copied; write nothing")
     u.add_argument("--mp3-decoder", choices=mp3.DECODERS, default="MAD", help="as for xml")
+    u.add_argument("--progress", action="store_true", help="print 'progress DONE/TOTAL' lines (for the dashboard)")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db_path = a.db or host.load_config().mixxx_db
     try:
         if a.cmd == "usb":
             with closing(db.connect(db_path)) as con:
-                c = usb.write(con, a.stick, a.crate, a.playlist, a.mp3_decoder, a.dry_run)
+                c = usb.write(con, a.stick, a.crate, a.playlist, a.mp3_decoder, a.dry_run,
+                              progress=(lambda n, t: print(f"progress {n}/{t}", flush=True)) if a.progress else None)
             print(f"{a.stick}: {c['tracks']} tracks ({c['to_copy']} to copy, {c['bytes'] / 1e9:.2f} GB), "
                   f"{c['skipped']} skipped" + ("" if a.dry_run else f", {c['playlists']} playlists, "
                   f"{c['waveforms']} waveforms, {c['artwork']} covers"))

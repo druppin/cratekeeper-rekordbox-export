@@ -21,7 +21,8 @@ uv run python -m mixxx_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Musi
   the `ffmpeg` command (Mixxx depends on it); about 0.7 s a track the first time.
 - **xml**: a `rekordbox.xml` for rekordbox to import, with the same data.
 - **Harness mod** `rekordbox-export`: after Mixxx closes (`python -m mixxx_harness launch`) it
-  rewrites `<state_dir>/rekordbox.xml`.
+  rewrites `<state_dir>/rekordbox.xml`. Its dashboard tab (`python -m mixxx_harness dashboard`) writes a
+  stick: pick its folder, tick playlists/crates (none = everything), Check (dry run), then Write stick.
 
 Both outputs share one mapping (`export.collect`): Mixxx's cue positions and beatgrid, shifted by the
 MP3/M4A decoder offsets from mixxx-utils' calibration (`--mp3-decoder`, default MAD).

@@ -218,7 +218,8 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 
 def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "MAD", dry_run: bool = False,
-          workers: int | None = None) -> dict:
+          workers: int | None = None, progress=None) -> dict:
+    """progress(done, total), if given, is called after each step: copying each track, then analysing it."""
     stick = Path(stick)
     if not stick.is_dir():
         raise FileNotFoundError(f"{stick}: not a folder (is the stick mounted?)")
@@ -240,8 +241,10 @@ def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "M
         log.warning("ffmpeg not found: no waveforms or cover art")
     today = datetime.date.today().isoformat()
     analyze = analysis_paths(dest)
-    for t in tracks:  # audio first, one at a time: the stick is the bottleneck
+    step = progress or (lambda done, total: None)
+    for n, t in enumerate(tracks, 1):  # audio first, one at a time: the stick is the bottleneck
         _copy(t["source"], stick / dest[t["id"]][1:])
+        step(n, 2 * len(tracks))
     with ThreadPoolExecutor(workers or os.cpu_count()) as pool:
         artwork = _artwork(stick, tracks, pool, use_ffmpeg)
         jobs = [pool.submit(_track_files, stick, t, dest[t["id"]], analyze[t["id"]], t["id"] in to_copy, use_ffmpeg)
@@ -249,6 +252,7 @@ def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "M
         waves = 0
         for n, job in enumerate(jobs, 1):
             waves += job.result()
+            step(len(tracks) + n, 2 * len(tracks))
             if n % 100 == 0:
                 log.info("analysed %d/%d tracks", n, len(tracks))
     folders = export.lists(con, {t["id"] for t in tracks}, crates, playlists)

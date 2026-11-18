@@ -160,7 +160,9 @@ class Stick(unittest.TestCase):
         with closing(db.connect(d / "mixxx.sqlite")) as c:
             self.assertEqual(usb.write(c, stick, dry_run=True)["to_copy"], 1)
             self.assertFalse((stick / "PIONEER").exists())
-            counts = usb.write(c, stick)
+            steps = []
+            counts = usb.write(c, stick, progress=lambda n, t: steps.append((n, t)))
+            self.assertEqual(steps, [(1, 2), (2, 2)])  # copy, then analyse, the one track
         self.assertEqual((counts["tracks"], counts["playlists"]), (1, 2))
         audio = stick / "Contents" / "Ärtist_ X" / "LP" / "a.mp3"  # ':' isn't allowed on FAT
         self.assertEqual(audio.read_bytes(), src.read_bytes())

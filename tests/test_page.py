@@ -1,0 +1,48 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from mixxx_harness.testing import make_db
+
+from mixxx_rekordbox_export.__main__ import main
+
+
+class PageTest(unittest.TestCase):
+    def test_ticks_become_a_command_the_cli_runs(self):
+        try:
+            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QApplication
+            from mixxx_rekordbox_export.page import Page
+        except ImportError:
+            self.skipTest("needs PySide6 (run from cratesync: uv run --group gui)")
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            make_db(d / "m.sqlite", [(str(d / "a.mp3"), 0)], str(d))
+            con = sqlite3.connect(d / "m.sqlite")
+            con.execute("INSERT INTO Playlists (id, name, position, hidden) VALUES (1, 'Set', 1, 0)")
+            con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position) VALUES (1, 1, 1)")
+            con.commit()
+            con.close()
+            stick = d / "stick"
+            stick.mkdir()
+            page = Page(d / "m.sqlite")
+            self.assertEqual(page.playlists.item(0).text(), "Set (1)")
+            page.playlists.item(0).setCheckState(Qt.CheckState.Checked)
+            page.stick.setText(str(stick))
+            args = page.args(dry_run=True)
+            self.assertEqual(args[:2], ["-m", "mixxx_rekordbox_export"])
+            self.assertEqual(main(args[2:]), 0)  # the CLI accepts it
+            self.assertEqual(list(stick.iterdir()), [])  # dry run wrote nothing
+            page.show_output("INFO reading\nprogress 3/1")  # chunks can split a line
+            page.show_output("0\n")
+            self.assertEqual((page.progress.value(), page.progress.maximum()), (3, 10))
+            self.assertEqual(page.output.toPlainText(), "INFO reading")
+            page.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()
