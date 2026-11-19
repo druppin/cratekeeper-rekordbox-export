@@ -218,13 +218,14 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 
 def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "MAD", dry_run: bool = False,
-          workers: int | None = None, progress=None, key_notation: str = "mixxx") -> dict:
+          workers: int | None = None, progress=None, key_notation: str = "mixxx",
+          exclude_crates=()) -> dict:
     """progress(done, total), if given, is called after each step: copying each track, then analysing it."""
     stick = Path(stick)
     if not stick.is_dir():
         raise FileNotFoundError(f"{stick}: not a folder (is the stick mounted?)")
     tracks, skipped = export.collect(con, crates=crates, playlists=playlists, mp3_decoder=mp3_decoder,
-                                     key_notation=key_notation)
+                                     key_notation=key_notation, exclude_crates=exclude_crates)
     missing = [t for t in tracks if not os.path.isfile(t["source"])]
     for t in missing:
         log.warning("skipped, file missing: %s", t["source"])
@@ -256,7 +257,7 @@ def write(con, stick: str | Path, crates=(), playlists=(), mp3_decoder: str = "M
             step(len(tracks) + n, 2 * len(tracks))
             if n % 100 == 0:
                 log.info("analysed %d/%d tracks", n, len(tracks))
-    folders = export.lists(con, {t["id"] for t in tracks}, crates, playlists)
+    folders = export.lists(con, {t["id"] for t in tracks}, crates, playlists, exclude_crates)
     crate_lists = next((lists for title, lists in folders if title == "Mixxx crates"), [])
     # databases last, so a stick is never left pointing at files that aren't there yet
     _write_atomic(stick / "PIONEER/rekordbox/exportExt.pdb", pdb.build(ext_tables(crate_lists), pdb.EXT_N_TABLES))

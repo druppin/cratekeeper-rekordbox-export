@@ -14,6 +14,8 @@ def main(argv=None) -> int:
     p.add_argument("--db", help="mixxxdb.sqlite (default: the harness config's mixxx_db)")
     p.add_argument("--crate", action="append", default=[], help="only this crate (repeatable)")
     p.add_argument("--playlist", action="append", default=[], help="only this playlist (repeatable)")
+    p.add_argument("--exclude-crate", action="append", default=[],
+                   help="leave out every track in this crate, wherever it appears (repeatable)")
     p.add_argument("--key-notation", choices=export.KEY_NOTATIONS, default="mixxx",
                    help="how keys are written: as Mixxx stored them (default), camelot (8A), openkey (1m), "
                         "classic (Am)")
@@ -38,7 +40,7 @@ def main(argv=None) -> int:
             with closing(db.connect(db_path)) as con:
                 c = usb.write(con, a.stick, a.crate, a.playlist, a.mp3_decoder, a.dry_run,
                               progress=(lambda n, t: print(f"progress {n}/{t}", flush=True)) if a.progress else None,
-                              key_notation=a.key_notation)
+                              key_notation=a.key_notation, exclude_crates=a.exclude_crate)
             print(f"{a.stick}: {c['tracks']} tracks ({c['to_copy']} to copy, {c['bytes'] / 1e9:.2f} GB), "
                   f"{c['skipped']} skipped" + ("" if a.dry_run else f", {c['playlists']} playlists, "
                   f"{c['waveforms']} waveforms, {c['artwork']} covers"))
@@ -48,7 +50,8 @@ def main(argv=None) -> int:
             p.error("--map takes FROM=TO")
         with closing(db.connect(db_path)) as con:
             counts = export.write(con, a.out, maps=maps, crates=a.crate, playlists=a.playlist,
-                                  mp3_decoder=a.mp3_decoder, key_notation=a.key_notation)
+                                  mp3_decoder=a.mp3_decoder, key_notation=a.key_notation,
+                                  exclude_crates=a.exclude_crate)
         print(f"{a.out}: {counts['tracks']} tracks, {counts['playlists']} playlists, {counts['skipped']} skipped")
         return 0
     except (ValueError, FileNotFoundError) as e:

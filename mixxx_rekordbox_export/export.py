@@ -112,6 +112,14 @@ def align_bars(beats: list[tuple[float, int, float]], marks) -> list[tuple[float
 
 # --- the export ------------------------------------------------------------------------------
 
+def crate_tracks(con, names) -> set[int]:
+    """Library ids in any of these crates; names that no longer exist are ignored."""
+    names = list(names)
+    return {r[0] for r in con.execute(
+        f"SELECT ct.track_id FROM crate_tracks ct JOIN crates c ON c.id = ct.crate_id "
+        f"WHERE c.name IN ({','.join('?' * len(names))})", names)} if names else set()
+
+
 def selected_tracks(con, crates=(), playlists=()) -> set[int] | None:
     """Library ids in the named crates/playlists, or None for 'everything'."""
     if not crates and not playlists:
@@ -203,11 +211,14 @@ def key_name(key_id, stored: str | None, notation: str = "mixxx") -> str | None:
 
 
 def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
-            key_notation: str = "mixxx") -> tuple[list[dict], int]:
+            key_notation: str = "mixxx", exclude_crates=()) -> tuple[list[dict], int]:
     """The tracks to export as dicts: the library row's columns, plus `path` (as rekordbox should see
     it), `source` (the file here), `offset_s` (Mixxx's timeline -> rekordbox's), `beats` (grid()) and
     `marks`, `intro_end` and `outro_start` (s or None). Also how many were skipped."""
     wanted = selected_tracks(con, crates, playlists)
+    unwanted = crate_tracks(con, exclude_crates)
+    if unwanted:
+        log.info("leaving out %d tracks in %s", len(unwanted), ", ".join(exclude_crates))
     rows = con.execute("""SELECT l.*, t.location AS source, t.filesize FROM library l
                           JOIN track_locations t ON t.id = l.location
                           WHERE l.mixxx_deleted = 0 AND t.fs_deleted = 0 ORDER BY l.id""").fetchall()
@@ -217,7 +228,7 @@ def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
         cues.setdefault(c["track_id"], []).append(c)
     out, skipped = [], 0
     for r in rows:
-        if wanted is not None and r["id"] not in wanted:
+        if (wanted is not None and r["id"] not in wanted) or r["id"] in unwanted:
             continue
         path = map_path(r["source"], list(maps))
         if (r["filetype"] or "").lower() not in PLAYABLE or path is None or not r["samplerate"]:
@@ -242,21 +253,23 @@ def collect(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
     return out, skipped
 
 
-def lists(con, exported: set[int], crates=(), playlists=()) -> list[tuple[str, list[tuple[str, list[int]]]]]:
+def lists(con, exported: set[int], crates=(), playlists=(),
+          exclude_crates=()) -> list[tuple[str, list[tuple[str, list[int]]]]]:
     """[(folder, [(list name, track ids in order)])]: Mixxx playlists and crates, only exported tracks.
-    With a selection, only the named lists."""
+    With a selection, only the named lists; never the excluded crates."""
     out = []
     for title, found, names in (("Mixxx playlists", _playlists(con), playlists), ("Mixxx crates", _crates(con), crates)):
         if crates or playlists:
             found = [(n, ids) for n, ids in found if n in names]
+        found = [(n, ids) for n, ids in found if n not in exclude_crates]
         out.append((title, [(n, [i for i in ids if i in exported]) for n, ids in found]))
     return out
 
 
 def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
-          key_notation: str = "mixxx") -> tuple[ET.ElementTree, dict]:
+          key_notation: str = "mixxx", exclude_crates=()) -> tuple[ET.ElementTree, dict]:
     """The rekordbox.xml tree and counts {'tracks', 'skipped', 'playlists'}."""
-    tracks, skipped = collect(con, maps, crates, playlists, mp3_decoder, key_notation)
+    tracks, skipped = collect(con, maps, crates, playlists, mp3_decoder, key_notation, exclude_crates)
     collection = _el("COLLECTION", Entries=len(tracks))
     for r in tracks:
         track = _el("TRACK", TrackID=r["id"], Name=r["title"], Artist=r["artist"], Composer=r["composer"],
@@ -280,7 +293,7 @@ def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
         collection.append(track)
 
     folders = []
-    for title, found in lists(con, {t["id"] for t in tracks}, crates, playlists):
+    for title, found in lists(con, {t["id"] for t in tracks}, crates, playlists, exclude_crates):
         folder = _el("NODE", Type=0, Name=title, Count=len(found))
         for name, ids in found:
             node = _el("NODE", Type=1, Name=name, KeyType=0, Entries=len(ids))

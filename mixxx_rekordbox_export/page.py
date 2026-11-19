@@ -62,15 +62,20 @@ class Page(QWidget):
         try:
             with closing(db.connect(self._db_path)) as con:
                 playlists, crates = export._playlists(con), export._crates(con)
+                all_crates = [(n, [None] * k) for n, k in con.execute(  # mods' crates too: theirs can be left out
+                    "SELECT c.name, count(ct.track_id) FROM crates c LEFT JOIN crate_tracks ct ON ct.crate_id = c.id "
+                    "WHERE c.show = 1 GROUP BY c.id ORDER BY c.name COLLATE NOCASE")]
                 self._music_dirs = [r[0] for r in con.execute("SELECT directory FROM directories")]
         except Exception as e:  # locked or missing database: say so, show empty lists
             self.error.setText(f"Can't read the database: {e}")
-            playlists, crates, self._music_dirs = [], [], []
+            playlists, crates, all_crates, self._music_dirs = [], [], [], []
         self._settings = QSettings("mixxx-harness", "rekordbox-export")  # ~/.config/mixxx-harness/rekordbox-export.conf
         self.playlists = _tick_list(playlists, "Playlists", self._settings.value("playlists", [], type=list))
         self.crates = _tick_list(crates, "Crates", self._settings.value("crates", [], type=list))
+        self.exclude = _tick_list(all_crates, "Leave out tracks in these crates",
+                                  self._settings.value("exclude_crates", [], type=list))
         self.selection = QLabel()
-        for key, w in (("playlists", self.playlists), ("crates", self.crates)):
+        for key, w in (("playlists", self.playlists), ("crates", self.crates), ("exclude_crates", self.exclude)):
             w.itemChanged.connect(lambda _item, key=key, w=w: self._settings.setValue(key, _ticked(w)))
             w.itemChanged.connect(self._show_selection)
         self._show_selection()
@@ -80,7 +85,8 @@ class Page(QWidget):
         selection_row.addWidget(self.selection, 1)
         selection_row.addWidget(untick)
         lists = QHBoxLayout()
-        for title, w in (("Playlists:", self.playlists), ("Crates:", self.crates)):
+        for title, w in (("Playlists:", self.playlists), ("Crates:", self.crates),
+                         ("Leave out tracks in:", self.exclude)):
             col = QVBoxLayout()
             col.addWidget(QLabel(title))
             col.addWidget(w)
@@ -143,9 +149,10 @@ class Page(QWidget):
         layout.addWidget(self.output, 1)
 
     def _show_selection(self):
-        p, c = len(_ticked(self.playlists)), len(_ticked(self.crates))
-        self.selection.setText("Exporting: the whole library" if not p + c else
-                               f"Exporting only: {p} playlist{'s' * (p != 1)}, {c} crate{'s' * (c != 1)}")
+        p, c, x = len(_ticked(self.playlists)), len(_ticked(self.crates)), len(_ticked(self.exclude))
+        self.selection.setText(("Exporting: the whole library" if not p + c else
+                                f"Exporting only: {p} playlist{'s' * (p != 1)}, {c} crate{'s' * (c != 1)}") +
+                               (f", leaving out the tracks in {x} crate{'s' * (x != 1)}" if x else ""))
 
     def untick_all(self):
         for w in (self.playlists, self.crates):
@@ -184,6 +191,8 @@ class Page(QWidget):
             a += ["--playlist", name]
         for name in _ticked(self.crates):
             a += ["--crate", name]
+        for name in _ticked(self.exclude):
+            a += ["--exclude-crate", name]
         return a
 
     def args(self, dry_run: bool) -> list[str]:

@@ -73,6 +73,15 @@ class Xml(unittest.TestCase):
         with closing(db.connect(self.db)) as con:
             return export.build(con, **kw)
 
+    def test_exclude_crate_leaves_its_tracks_out_everywhere(self):
+        tree, counts = self.build(exclude_crates=["House", "gone since"])  # a crate that no longer exists: ignored
+        self.assertEqual(counts["tracks"], 1)  # track 1 is in House
+        self.assertIsNone(tree.find(".//COLLECTION/TRACK[@TrackID='1']"))
+        names = [n.get("Name") for n in tree.iter("NODE") if n.get("Type") == "1"]
+        self.assertEqual(names, ["Set"])  # House itself is gone too
+        set_node = next(n for n in tree.iter("NODE") if n.get("Name") == "Set")
+        self.assertEqual([t.get("Key") for t in set_node], ["2"])  # and track 1 left the playlist
+
     def test_crates_mods_write_are_left_out(self):
         from unittest import mock
         from mixxx_harness.mods import Owns

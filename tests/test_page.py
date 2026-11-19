@@ -30,6 +30,8 @@ class PageTest(unittest.TestCase):
             con = sqlite3.connect(d / "m.sqlite")
             con.execute("INSERT INTO Playlists (id, name, position, hidden) VALUES (1, 'Set', 1, 0)")
             con.execute("INSERT INTO PlaylistTracks (playlist_id, track_id, position) VALUES (1, 1, 1)")
+            con.execute("INSERT INTO crates (id, name) VALUES (1, '_bad rips')")
+            con.execute("INSERT INTO crate_tracks VALUES (1, 1)")
             con.commit()
             con.close()
             stick = d / "stick"
@@ -51,6 +53,11 @@ class PageTest(unittest.TestCase):
             self.assertEqual(again.key_notation.currentData(), "camelot")
             self.assertEqual(again.playlists.item(0).checkState(), Qt.CheckState.Checked)  # and the ticks
             self.assertEqual(again.selection.text(), "Exporting only: 1 playlist, 0 crates")
+            self.assertEqual(again.exclude.item(0).text(), "_bad rips (1)")
+            again.exclude.item(0).setCheckState(Qt.CheckState.Checked)
+            self.assertIn("leaving out the tracks in 1 crate", again.selection.text())
+            self.assertEqual(again.args(dry_run=True)[-6:-4], ["--exclude-crate", "_bad rips"])
+            again.exclude.item(0).setCheckState(Qt.CheckState.Unchecked)
             again.untick_all()
             self.assertEqual(again.selection.text(), "Exporting: the whole library")
             self.assertNotIn("--playlist", again.args(dry_run=True))
