@@ -4,16 +4,16 @@ requires-python = ">=3.11"
 
 [[package]]
 name = "mixxx-harness"
-version = "0.1.0"
-source = { git = "https://github.com/druppin/mixxx-harness?branch=main#1f2334deae9ce9bff272d9a3e51a6f210d74609a" }
+version = "0.7.1"
+source = { git = "https://github.com/druppin/mixxx-harness?rev=v0.7.1#f88e349a8244b522f3a974796974b381f9cc3739" }
 
 [[package]]
 name = "mixxx-rekordbox-export"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "mixxx-harness" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "mixxx-harness", git = "https://github.com/druppin/mixxx-harness?branch=main" }]
+requires-dist = [{ name = "mixxx-harness", git = "https://github.com/druppin/mixxx-harness?rev=v0.7.1" }]

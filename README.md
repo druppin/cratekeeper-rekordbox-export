@@ -73,3 +73,10 @@ Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harn
   and breakdowns.
 - MP3 offsets match mixxx-utils' eyed3 version on all 1082 MP3s present.
 - **usb doesn't work on real hardware yet**, so it is dev mode only (see the known issue above).
+
+## License
+
+Copyright (C) 2026 druppin. Free software under the GNU General Public License as published
+by the Free Software Foundation, either version 2 of the License or (at your option) any
+later version, like mixxx-harness and Mixxx. It comes with no warranty. The full text is in
+`LICENSE`.

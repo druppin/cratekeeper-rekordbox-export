@@ -14,7 +14,7 @@ def dev() -> bool:
 
 
 class RekordboxExport:
-    name, version = "rekordbox-export", "0.1.0"
+    name, version = "rekordbox-export", "0.1.1"
     owns = Owns()  # read-only
 
     def session(self, ctx):
