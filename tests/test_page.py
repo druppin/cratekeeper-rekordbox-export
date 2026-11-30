@@ -36,7 +36,13 @@ class PageTest(unittest.TestCase):
             con.close()
             stick = d / "stick"
             stick.mkdir()
+            self.assertEqual(Page(d / "m.sqlite").where.count(), 1)  # no USB tab outside dev mode
+            with self.assertRaises(SystemExit):  # nor a usb command
+                main(["--db", str(d / "m.sqlite"), "usb", str(d)])
+            os.environ["MIXXX_REKORDBOX_DEV"] = "1"
+            self.addCleanup(os.environ.pop, "MIXXX_REKORDBOX_DEV", None)
             page = Page(d / "m.sqlite")
+            self.assertEqual(page.where.count(), 2)
             self.assertEqual(page.playlists.item(0).text(), "Set (1)")
             page.playlists.item(0).setCheckState(Qt.CheckState.Checked)
             page.stick.setText(str(stick))

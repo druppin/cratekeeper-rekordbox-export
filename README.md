@@ -1,16 +1,20 @@
 # mixxx-rekordbox-export
 
-Export a Mixxx library to rekordbox and straight to Pioneer DJ USB sticks. It reads through
+Export a Mixxx library to rekordbox (rekordbox.xml). It reads through
 [mixxx-harness](https://github.com/druppin/mixxx-harness) (read-only, never writes Mixxx's DB).
 Pure Python, no dependencies beyond the harness.
 
+> **Known issue: the direct-to-USB stick export doesn't work** ([#2](https://github.com/druppin/mixxx-rekordbox-export/issues/2)). It is left out of
+> releases and only shows in dev mode: set `MIXXX_REKORDBOX_DEV=1` to get the `usb` command and the
+> dashboard's "USB stick (dev)" tab. Use the rekordbox.xml export.
+
 ```
 uv sync
-uv run python -m mixxx_rekordbox_export usb /run/media/me/STICK [--dry-run] [--crate X] [--playlist Y]
 uv run python -m mixxx_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Music=D:/Music] [--crate X] [--playlist Y]
+MIXXX_REKORDBOX_DEV=1 uv run python -m mixxx_rekordbox_export usb /run/media/me/STICK [--dry-run] [--crate X] [--playlist Y]
 ```
 
-- **usb**: writes a stick a CDJ/XDJ reads, with no rekordbox involved: audio copied to
+- **usb** (dev mode only, broken): writes a stick a CDJ/XDJ reads, with no rekordbox involved: audio copied to
   `/Contents/<artist>/<album>/`; `PIONEER/rekordbox/export.pdb` (tracks, artists, albums, genres, keys,
   colours, ratings, cover art, your playlists and crates in "Mixxx playlists" / "Mixxx crates" folders);
   `exportExt.pdb` with each crate as a My Tag (category "Mixxx crates"); per track an ANLZ `.DAT` +
@@ -21,14 +25,14 @@ uv run python -m mixxx_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Musi
   the `ffmpeg` command (Mixxx depends on it); about 0.7 s a track the first time.
 - **xml**: a `rekordbox.xml` for rekordbox to import, with the same data.
 - **Harness mod** `rekordbox-export`: after Mixxx closes (`python -m mixxx_harness launch`) it
-  rewrites `<state_dir>/rekordbox.xml`. Its dashboard tab (`python -m mixxx_harness dashboard`) writes a
-  stick: pick its folder, tick playlists/crates (none = everything), Check (dry run), then Write stick.
+  rewrites `<state_dir>/rekordbox.xml`. Its dashboard tab (`python -m mixxx_harness dashboard`): tick
+  playlists/crates (none = everything), then write the rekordbox.xml (in dev mode, or a stick).
 
 Keys: `--key-notation camelot|openkey|classic` rewrites them from Mixxx's key number (default `mixxx`: the
 text as Mixxx stored it). Both outputs share one mapping (`export.collect`): Mixxx's cue positions and beatgrid, shifted by the
 MP3/M4A decoder offsets from mixxx-utils' calibration (`--mp3-decoder`, default MAD).
 
-## How the stick format was built
+## How the stick format was built (dev mode)
 
 `pdb.py` and `anlz.py` follow Deep Symmetry's reverse-engineering (crate-digger's Kaitai specs and
 analysis docs) and pyrekordbox's structs. Every constant those leave unexplained is copied from what
@@ -66,5 +70,4 @@ Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harn
   leaves the ANLZ files byte-identical. Phrases drawn under a track's waveform line up with its drops
   and breakdowns.
 - MP3 offsets match mixxx-utils' eyed3 version on all 1082 MP3s present.
-- **Not yet tried on a CDJ or in rekordbox.** Try a spare stick and a few tracks first
-  (`--playlist`), and check grid and cues against Mixxx before a gig.
+- **usb doesn't work on real hardware yet**, so it is dev mode only (see the known issue above).

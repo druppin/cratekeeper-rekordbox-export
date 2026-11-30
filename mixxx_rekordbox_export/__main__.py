@@ -1,4 +1,4 @@
-"""python -m mixxx_rekordbox_export xml OUT | usb STICK ...  (see README)"""
+"""python -m mixxx_rekordbox_export xml OUT ...  (see README; usb STICK in dev mode)"""
 import argparse
 import logging
 import sys
@@ -6,7 +6,7 @@ from contextlib import closing
 
 from mixxx_harness import db, host
 
-from mixxx_rekordbox_export import export, mp3, usb
+from mixxx_rekordbox_export import dev, export, mp3, usb
 
 
 def main(argv=None) -> int:
@@ -27,11 +27,12 @@ def main(argv=None) -> int:
                         "tracks under no --map are skipped")
     x.add_argument("--mp3-decoder", choices=mp3.DECODERS, default="MAD",
                    help="the decoder Mixxx analysed with, for the grid offset (default MAD)")
-    u = sub.add_parser("usb", help="write a Pioneer DJ USB stick (no rekordbox needed)")
-    u.add_argument("stick", help="the stick's mount point")
-    u.add_argument("--dry-run", action="store_true", help="count what would be copied; write nothing")
-    u.add_argument("--mp3-decoder", choices=mp3.DECODERS, default="MAD", help="as for xml")
-    u.add_argument("--progress", action="store_true", help="print 'progress DONE/TOTAL' lines (for the dashboard)")
+    if dev():  # the stick doesn't work yet: only with MIXXX_REKORDBOX_DEV=1
+        u = sub.add_parser("usb", help="write a Pioneer DJ USB stick (no rekordbox needed; dev mode, broken)")
+        u.add_argument("stick", help="the stick's mount point")
+        u.add_argument("--dry-run", action="store_true", help="count what would be copied; write nothing")
+        u.add_argument("--mp3-decoder", choices=mp3.DECODERS, default="MAD", help="as for xml")
+        u.add_argument("--progress", action="store_true", help="print 'progress DONE/TOTAL' lines (for the dashboard)")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db_path = a.db or host.load_config().mixxx_db
