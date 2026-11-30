@@ -28,6 +28,8 @@ MIXXX_REKORDBOX_DEV=1 uv run python -m mixxx_rekordbox_export usb /run/media/me/
   rewrites `<state_dir>/rekordbox.xml`. Its dashboard tab (`python -m mixxx_harness dashboard`): tick
   playlists/crates (none = everything), then write the rekordbox.xml (in dev mode, or a stick).
 
+![The dashboard tab: playlists, crates and crates to leave out, then where to write rekordbox.xml](docs/dashboard.png)
+
 Keys: `--key-notation camelot|openkey|classic` rewrites them from Mixxx's key number (default `mixxx`: the
 text as Mixxx stored it). Both outputs share one mapping (`export.collect`): Mixxx's cue positions and beatgrid, shifted by the
 MP3/M4A decoder offsets from mixxx-utils' calibration (`--mp3-decoder`, default MAD).
