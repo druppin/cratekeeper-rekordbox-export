@@ -8,8 +8,8 @@ from pathlib import Path
 from mixxx_harness import db
 from mixxx_harness.testing import make_db
 
-from mixxx_rekordbox_export import anlz, export, mp3, pdb, usb
-from mixxx_rekordbox_export.export import Mark
+from cratekeeper_rekordbox_export import anlz, export, mp3, pdb, usb
+from cratekeeper_rekordbox_export.export import Mark
 from test_export import beatgrid, mp3_bytes
 
 

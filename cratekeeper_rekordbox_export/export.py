@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
 
-from mixxx_rekordbox_export import mp3
+from cratekeeper_rekordbox_export import mp3
 
-log = logging.getLogger("mixxx_rekordbox_export")
+log = logging.getLogger("cratekeeper_rekordbox_export")
 
 # Mixxx cue types (mixxx::CueType). Seen in a real 2.5.6 library: 1, 2, 4, 6, 7, 8.
 HOT_CUE, MAIN_CUE, LOOP, INTRO, OUTRO = 1, 2, 4, 6, 7
@@ -301,7 +301,7 @@ def build(con, maps=(), crates=(), playlists=(), mp3_decoder: str = "MAD",
             folder.append(node)
         folders.append(folder)
     root = _el("DJ_PLAYLISTS", Version="1.0.0")
-    root.append(_el("PRODUCT", Name="mixxx-rekordbox-export", Version="0.1.0", Company="mixxx-harness"))
+    root.append(_el("PRODUCT", Name="cratekeeper-rekordbox-export", Version="0.1.0", Company="cratekeeper"))
     root.append(collection)
     playlists_el = _el("PLAYLISTS")
     top = _el("NODE", Type=0, Name="ROOT", Count=len(folders))

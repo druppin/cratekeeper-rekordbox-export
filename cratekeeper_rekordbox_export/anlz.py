@@ -8,7 +8,7 @@ CDJ-3000 then shows the colour waveform. Add it if wanted.
 """
 import struct
 
-from mixxx_rekordbox_export.export import Mark
+from cratekeeper_rekordbox_export.export import Mark
 
 # rekordbox's 4x4 hot cue palettes: code -> RGB (Beat Link's CueList.findRekordboxColor)
 HOT_CUE_COLOURS = {

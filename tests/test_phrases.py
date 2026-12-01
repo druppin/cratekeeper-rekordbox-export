@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from mixxx_rekordbox_export import phrases as ph
+from cratekeeper_rekordbox_export import phrases as ph
 
 # 32 beats a phrase pair at 120 BPM: 16 beats = 8 s
 BEATS = [(i * 0.5, i % 4 + 1, 120.0) for i in range(16 * 8 + 1)]

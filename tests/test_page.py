@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mixxx_harness.testing import make_db
 
-from mixxx_rekordbox_export.__main__ import main
+from cratekeeper_rekordbox_export.__main__ import main
 
 
 class PageTest(unittest.TestCase):
@@ -15,7 +15,7 @@ class PageTest(unittest.TestCase):
             os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
             from PySide6.QtCore import Qt
             from PySide6.QtWidgets import QApplication
-            from mixxx_rekordbox_export.page import Page
+            from cratekeeper_rekordbox_export.page import Page
         except ImportError:
             self.skipTest("needs PySide6 (run from cratesync: uv run --group gui)")
         app = QApplication.instance() or QApplication([])
@@ -47,7 +47,7 @@ class PageTest(unittest.TestCase):
             page.playlists.item(0).setCheckState(Qt.CheckState.Checked)
             page.stick.setText(str(stick))
             args = page.args(dry_run=True)
-            self.assertEqual(args[:2], ["-m", "mixxx_rekordbox_export"])
+            self.assertEqual(args[:2], ["-m", "cratekeeper_rekordbox_export"])
             self.assertEqual(main(args[2:]), 0)  # the CLI accepts it
             self.assertEqual(list(stick.iterdir()), [])  # dry run wrote nothing
             page.show_output("INFO reading\nprogress 3/1")  # chunks can split a line

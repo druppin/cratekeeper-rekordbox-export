@@ -21,14 +21,14 @@ class RekordboxExport:
         if ctx.when != "after" or ctx.dry_run:
             return
         from mixxx_harness import host
-        from mixxx_rekordbox_export import export
+        from cratekeeper_rekordbox_export import export
         out = host.load_config().state_dir / "rekordbox.xml"
         counts = export.write(ctx.con, out)
         ctx.done.append(f"wrote {out}: {counts['tracks']} tracks, {counts['playlists']} playlists")
 
     def page(self):
         from mixxx_harness.host import load_config
-        from mixxx_rekordbox_export.page import Page  # PySide6 only when the dashboard opens
+        from cratekeeper_rekordbox_export.page import Page  # PySide6 only when the dashboard opens
         return Page(load_config().mixxx_db)
 
 

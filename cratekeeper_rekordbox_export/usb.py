@@ -17,10 +17,10 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from mixxx_rekordbox_export import anlz, audio, export, mp3, pdb, phrases
-from mixxx_rekordbox_export.standard_rows import DATE_AT, EXT_TABLE_7, EXT_TAGS, HISTORY
+from cratekeeper_rekordbox_export import anlz, audio, export, mp3, pdb, phrases
+from cratekeeper_rekordbox_export.standard_rows import DATE_AT, EXT_TABLE_7, EXT_TAGS, HISTORY
 
-log = logging.getLogger("mixxx_rekordbox_export")
+log = logging.getLogger("cratekeeper_rekordbox_export")
 # rekordbox's colour ids: 1 pink, 2 red, 3 orange, 4 yellow, 5 green, 6 aqua, 7 blue, 8 purple
 COLOUR_IDS = dict(zip(export.TRACK_COLOURS, [2, 3, 4, 5, 6, 7, 8, 1]))
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')  # not allowed in FAT32/exFAT names

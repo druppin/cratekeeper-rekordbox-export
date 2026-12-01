@@ -1,17 +1,17 @@
-# mixxx-rekordbox-export
+# cratekeeper-rekordbox-export
 
 Export a Mixxx library to rekordbox (rekordbox.xml). It reads through
 [mixxx-harness](https://github.com/druppin/mixxx-harness) (read-only, never writes Mixxx's DB).
 Pure Python, no dependencies beyond the harness.
 
-> **Known issue: the direct-to-USB stick export doesn't work** ([#2](https://github.com/druppin/mixxx-rekordbox-export/issues/2)). It is left out of
+> **Known issue: the direct-to-USB stick export doesn't work** ([#2](https://github.com/druppin/cratekeeper-rekordbox-export/issues/2)). It is left out of
 > releases and only shows in dev mode: set `MIXXX_REKORDBOX_DEV=1` to get the `usb` command and the
 > dashboard's "USB stick (dev)" tab. Use the rekordbox.xml export.
 
 ```
 uv sync
-uv run python -m mixxx_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Music=D:/Music] [--crate X] [--playlist Y]
-MIXXX_REKORDBOX_DEV=1 uv run python -m mixxx_rekordbox_export usb /run/media/me/STICK [--dry-run] [--crate X] [--playlist Y]
+uv run python -m cratekeeper_rekordbox_export xml ~/rekordbox.xml [--map /home/me/Music=D:/Music] [--crate X] [--playlist Y]
+MIXXX_REKORDBOX_DEV=1 uv run python -m cratekeeper_rekordbox_export usb /run/media/me/STICK [--dry-run] [--crate X] [--playlist Y]
 ```
 
 - **usb** (dev mode only, broken): writes a stick a CDJ/XDJ reads, with no rekordbox involved: audio copied to

@@ -7,7 +7,7 @@ from pathlib import Path
 from mixxx_harness import db
 from mixxx_harness.testing import make_db
 
-from mixxx_rekordbox_export import export, mp3
+from cratekeeper_rekordbox_export import export, mp3
 
 
 def beatgrid(bpm: float, frame: int) -> bytes:

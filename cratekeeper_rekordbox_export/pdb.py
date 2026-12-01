@@ -8,7 +8,7 @@ empty, a blank reserved page) at 2 + 2i; further data pages go after those. Litt
 """
 import struct
 
-from mixxx_rekordbox_export.standard_rows import STANDARD
+from cratekeeper_rekordbox_export.standard_rows import STANDARD
 
 PAGE = 4096
 HEAP = 0x28  # rows start after the 40-byte page header

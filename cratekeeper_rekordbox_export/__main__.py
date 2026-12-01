@@ -1,4 +1,4 @@
-"""python -m mixxx_rekordbox_export xml OUT ...  (see README; usb STICK in dev mode)"""
+"""python -m cratekeeper_rekordbox_export xml OUT ...  (see README; usb STICK in dev mode)"""
 import argparse
 import logging
 import sys
@@ -6,11 +6,11 @@ from contextlib import closing
 
 from mixxx_harness import db, host
 
-from mixxx_rekordbox_export import dev, export, mp3, usb
+from cratekeeper_rekordbox_export import dev, export, mp3, usb
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="mixxx-rekordbox-export", description=__doc__)
+    p = argparse.ArgumentParser(prog="cratekeeper-rekordbox-export", description=__doc__)
     p.add_argument("--db", help="mixxxdb.sqlite (default: the harness config's mixxx_db)")
     p.add_argument("--crate", action="append", default=[], help="only this crate (repeatable)")
     p.add_argument("--playlist", action="append", default=[], help="only this playlist (repeatable)")

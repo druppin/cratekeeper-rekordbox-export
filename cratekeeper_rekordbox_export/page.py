@@ -1,6 +1,6 @@
 """The mod's dashboard tab: pick what to export, then write a rekordbox.xml for rekordbox on
 another computer (or, in dev mode, a stick: check it first). Runs the command in a separate process
-(`python -m mixxx_rekordbox_export ... usb STICK | xml OUT`), so the dashboard stays responsive;
+(`python -m cratekeeper_rekordbox_export ... usb STICK | xml OUT`), so the dashboard stays responsive;
 reads Mixxx's database only."""
 import getpass
 import sys
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QGroupBox, Q
 
 from mixxx_harness import db
 
-from mixxx_rekordbox_export import dev, export
+from cratekeeper_rekordbox_export import dev, export
 
 def _hint(text: str) -> QLabel:
     """Grey, wrapping help text."""
@@ -215,7 +215,7 @@ class Page(QWidget):
 
     def _common_args(self) -> list[str]:
         """The filters and options, which go before the subcommand."""
-        a = ["-m", "mixxx_rekordbox_export", "--db", self._db_path, "--key-notation", self.key_notation.currentData()]
+        a = ["-m", "cratekeeper_rekordbox_export", "--db", self._db_path, "--key-notation", self.key_notation.currentData()]
         for name in _ticked(self.playlists):
             a += ["--playlist", name]
         for name in _ticked(self.crates):
