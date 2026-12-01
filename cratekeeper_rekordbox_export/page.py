@@ -77,7 +77,7 @@ class Page(QWidget):
             self.error.setText(f"Can't read the database: {e}")
             self.error.setVisible(True)
             playlists, crates, all_crates, self._music_dirs = [], [], [], []
-        self._settings = QSettings("mixxx-harness", "rekordbox-export")  # ~/.config/mixxx-harness/rekordbox-export.conf
+        self._settings = QSettings("cratekeeper", "rekordbox-export")  # ~/.config/cratekeeper/rekordbox-export.conf
         self.playlists = _tick_list(playlists, "Playlists", self._settings.value("playlists", [], type=list))
         self.crates = _tick_list(crates, "Crates", self._settings.value("crates", [], type=list))
         self.exclude = _tick_list(all_crates, "Leave out tracks in these crates",

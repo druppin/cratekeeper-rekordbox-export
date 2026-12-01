@@ -1,6 +1,6 @@
 [project]
 name = "cratekeeper-rekordbox-export"
-version = "0.2.0"
+version = "0.2.1"
 description = "Export a Mixxx library to rekordbox (rekordbox.xml), as a Cratekeeper mod"
 license = "GPL-2.0-or-later"
 license-files = ["LICENSE"]
