@@ -4,8 +4,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from mixxx_harness import db
-from mixxx_harness.testing import make_db
+from cratekeeper import db
+from cratekeeper.testing import make_db
 
 from cratekeeper_rekordbox_export import export, mp3
 
@@ -84,9 +84,9 @@ class Xml(unittest.TestCase):
 
     def test_crates_mods_write_are_left_out(self):
         from unittest import mock
-        from mixxx_harness.mods import Owns
+        from cratekeeper.mods import Owns
         suggester = mock.Mock(owns=Owns(crates=frozenset({"House"})))
-        with mock.patch("mixxx_harness.mods.load", return_value=([suggester], [])):
+        with mock.patch("cratekeeper.mods.load", return_value=([suggester], [])):
             _, counts = self.build()
         self.assertEqual(counts["playlists"], 1)  # 'Set' only; the mod's crate 'House' left out
 

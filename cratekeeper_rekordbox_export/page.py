@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QGroupBox, Q
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from mixxx_harness import db
+from cratekeeper import db
 
 from cratekeeper_rekordbox_export import dev, export
 

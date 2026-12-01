@@ -3,17 +3,17 @@ revision = 5
 requires-python = ">=3.11"
 
 [[package]]
+name = "cratekeeper"
+version = "0.8.0"
+source = { git = "https://github.com/druppin/cratekeeper?rev=v0.8.0#b83ea81e458410ffe7048de1f7de8ff8b8792446" }
+
+[[package]]
 name = "cratekeeper-rekordbox-export"
-version = "0.1.1"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "mixxx-harness" },
+    { name = "cratekeeper" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "mixxx-harness", git = "https://github.com/druppin/mixxx-harness?rev=v0.7.1" }]
-
-[[package]]
-name = "mixxx-harness"
-version = "0.7.1"
-source = { git = "https://github.com/druppin/mixxx-harness?rev=v0.7.1#f88e349a8244b522f3a974796974b381f9cc3739" }
+requires-dist = [{ name = "cratekeeper", git = "https://github.com/druppin/cratekeeper?rev=v0.8.0" }]

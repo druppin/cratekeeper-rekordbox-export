@@ -1,7 +1,7 @@
 """Mixxx library -> rekordbox.xml (rekordbox's documented import format:
 https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf).
 
-Reads through a mixxx-harness connection only; never writes the Mixxx database.
+Reads through a Cratekeeper connection only; never writes the Mixxx database.
 Mapping knowledge (cue units, MP3 grid offsets, colours, ratings) is ported from
 mixxx-utils' mixxx_to_rekordbox.py, which was checked against rekordbox and CDJs.
 """
@@ -321,10 +321,10 @@ def _playlists(con) -> list[tuple[str, list[int]]]:
 
 
 def mod_crates() -> set[str]:
-    """Crates installed harness mods write themselves (suggest-next's suggestions, cue-guess's review
+    """Crates installed Cratekeeper mods write themselves (suggest-next's suggestions, cue-guess's review
     crate): working lists that change as you play, left out of exports."""
     try:
-        from mixxx_harness import mods
+        from cratekeeper import mods
         return set().union(*(m.owns.crates for m in mods.load()[0]))
     except Exception as e:  # a broken mod mustn't stop the export
         log.warning("couldn't list the mods' crates (%s); exporting them all", e)

@@ -1,8 +1,8 @@
 # cratekeeper-rekordbox-export
 
 Export a Mixxx library to rekordbox (rekordbox.xml). It reads through
-[mixxx-harness](https://github.com/druppin/mixxx-harness) (read-only, never writes Mixxx's DB).
-Pure Python, no dependencies beyond the harness.
+[Cratekeeper](https://github.com/druppin/cratekeeper) (read-only, never writes Mixxx's DB).
+Pure Python, no dependencies beyond Cratekeeper.
 
 > **Known issue: the direct-to-USB stick export doesn't work** ([#2](https://github.com/druppin/cratekeeper-rekordbox-export/issues/2)). It is left out of
 > releases and only shows in dev mode: set `MIXXX_REKORDBOX_DEV=1` to get the `usb` command and the
@@ -24,8 +24,8 @@ MIXXX_REKORDBOX_DEV=1 uv run python -m cratekeeper_rekordbox_export usb /run/med
   Checks free space first; writes the databases last. Use a FAT32 or exFAT stick. Waveforms and art need
   the `ffmpeg` command (Mixxx depends on it); about 0.7 s a track the first time.
 - **xml**: a `rekordbox.xml` for rekordbox to import, with the same data.
-- **Harness mod** `rekordbox-export`: after Mixxx closes (`python -m mixxx_harness launch`) it
-  rewrites `<state_dir>/rekordbox.xml`. Its dashboard tab (`python -m mixxx_harness dashboard`): tick
+- **Cratekeeper mod** `rekordbox-export`: after Mixxx closes (`python -m cratekeeper launch`) it
+  rewrites `<state_dir>/rekordbox.xml`. Its dashboard tab (`python -m cratekeeper dashboard`): tick
   playlists/crates (none = everything), then write the rekordbox.xml (in dev mode, or a stick).
 
 ![The dashboard tab: playlists, crates and crates to leave out, then where to write rekordbox.xml](docs/dashboard.png)
@@ -60,7 +60,7 @@ Where the format details come from, beyond those docs:
 and FLAC seek indexes (PVB2; FLAC seeking worked without them on an XDJ-XZ,
 per sustain#290). Mixxx stores no downbeat, so bar 1 is taken from your cues: the beat in the bar most of them sit on (cue A breaks a tie); tracks without cues on the grid start the bar on the grid's first beat.
 
-Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harness, never the real one).
+Tests: `uv run python -m unittest discover tests` (throwaway DBs from Cratekeeper, never the real one).
 
 ## Status (2026-11-14)
 
@@ -78,5 +78,5 @@ Tests: `uv run python -m unittest discover tests` (throwaway DBs from mixxx-harn
 
 Copyright (C) 2026 druppin. Free software under the GNU General Public License as published
 by the Free Software Foundation, either version 2 of the License or (at your option) any
-later version, like mixxx-harness and Mixxx. It comes with no warranty. The full text is in
+later version, like Cratekeeper and Mixxx. It comes with no warranty. The full text is in
 `LICENSE`.

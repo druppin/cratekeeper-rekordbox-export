@@ -5,8 +5,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from mixxx_harness import db
-from mixxx_harness.testing import make_db
+from cratekeeper import db
+from cratekeeper.testing import make_db
 
 from cratekeeper_rekordbox_export import anlz, export, mp3, pdb, usb
 from cratekeeper_rekordbox_export.export import Mark

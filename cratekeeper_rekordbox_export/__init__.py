@@ -1,11 +1,11 @@
-"""Export a Mixxx library to rekordbox (rekordbox.xml), through mixxx-harness.
+"""Export a Mixxx library to rekordbox (rekordbox.xml), through Cratekeeper.
 
-As a harness mod it claims nothing in the Mixxx database and writes nothing there: after Mixxx
-closes (`python -m mixxx_harness launch`) it refreshes <state_dir>/rekordbox.xml.
+As a Cratekeeper mod it claims nothing in the Mixxx database and writes nothing there: after Mixxx
+closes (`python -m cratekeeper launch`) it refreshes <state_dir>/rekordbox.xml.
 """
 import os
 
-from mixxx_harness.mods import Owns
+from cratekeeper.mods import Owns
 
 
 def dev() -> bool:
@@ -20,14 +20,14 @@ class RekordboxExport:
     def session(self, ctx):
         if ctx.when != "after" or ctx.dry_run:
             return
-        from mixxx_harness import host
+        from cratekeeper import host
         from cratekeeper_rekordbox_export import export
         out = host.load_config().state_dir / "rekordbox.xml"
         counts = export.write(ctx.con, out)
         ctx.done.append(f"wrote {out}: {counts['tracks']} tracks, {counts['playlists']} playlists")
 
     def page(self):
-        from mixxx_harness.host import load_config
+        from cratekeeper.host import load_config
         from cratekeeper_rekordbox_export.page import Page  # PySide6 only when the dashboard opens
         return Page(load_config().mixxx_db)
 

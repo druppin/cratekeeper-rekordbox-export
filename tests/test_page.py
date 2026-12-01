@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mixxx_harness.testing import make_db
+from cratekeeper.testing import make_db
 
 from cratekeeper_rekordbox_export.__main__ import main
 
