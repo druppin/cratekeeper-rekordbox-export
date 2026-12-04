@@ -156,6 +156,8 @@ class Page(QWidget):
         if dev():  # the stick doesn't work yet: only with MIXXX_REKORDBOX_DEV=1
             self.where.addTab(usb, "USB stick (dev)")
         self.where.addTab(xml, "rekordbox.xml")
+        # the usb tab's buttons only exist in dev mode: outside it Qt deletes them with the unused tab
+        self._buttons = [self.xml_button] + ([self.check_button, self.write_button] if dev() else [])
         self.where.setCurrentIndex(int(self._settings.value("tab", 0)))
         self.where.currentChanged.connect(lambda i: self._settings.setValue("tab", i))
 
@@ -262,7 +264,7 @@ class Page(QWidget):
         self._proc.readyReadStandardOutput.connect(
             lambda: self.show_output(bytes(self._proc.readAllStandardOutput()).decode(errors="replace")))
         self._proc.finished.connect(self._done)
-        for b in (self.check_button, self.write_button, self.xml_button):
+        for b in self._buttons:
             b.setEnabled(False)
         self._proc.start(sys.executable, ["-u", *args])
 
@@ -279,7 +281,7 @@ class Page(QWidget):
 
     def _done(self, code, _status):
         self.show_output("\n")  # flush a last line with no newline
-        for b in (self.check_button, self.write_button, self.xml_button):
+        for b in self._buttons:
             b.setEnabled(True)
         if self.progress.maximum() == 0:  # never got a step: stop the busy animation
             self.progress.setRange(0, 1)
